@@ -97,6 +97,29 @@ Změny schématu úložiště vyžadují migraci a odpovídající testy; samotn
 Významná přijatá rozhodnutí zapisujte stručně s důvodem sem nebo do samostatného ADR
 v `docs/decisions/`. Otevřená produktová rozhodnutí nepřevádějte potichu na implementační výchozí hodnoty.
 
+### Návrh panelu
+
+Pro nový ovládací prvek nejprve najděte nejbližší vzor v galerii nebo ve
+frontendu podporované verze HA. Záložky Scheduleru vycházejí z Vývojářských
+nástrojů a nabídka entit a akcí používá selektory známé ze správce
+automatizací. Přebírejte motiv HA pro barvy, typografii a stav zaměření.
+Vlastní ovládání navrhujte tam, kde obdobný prvek v HA chybí, jako u časové osy.
+
+Rozlišujte dokumentované rozhraní vlastního panelu od komponent používaných
+uvnitř HA. U těch ověřte chování na podporované verzi a dostupnost při přímém
+otevření. Například horní lišta použije nativní záložky, jsou-li načtené,
+a jinak použije záložky ovladatelné dotykem i klávesnicí.
+
+Při změnách panelu ověřte dotčený postup na úzké i široké obrazovce, ve
+světlém i tmavém motivu a s klávesnicí. Zachovejte stav rozpracovaných úprav
+při přepínání pohledu. Uvádějte zvlášť ověření s náhražkami komponent a
+ověření ve skutečném frontendu HA.
+
+- [Home Assistant Frontend Design a galerie komponent](https://github.com/home-assistant/developers.home-assistant/blob/master/docs/frontend/design.md)
+- [Dokumentované rozhraní vlastního panelu](https://github.com/home-assistant/developers.home-assistant/blob/master/docs/frontend/custom-ui/creating-custom-panels.md)
+- [Vývojářské nástroje ve frontendu 20260930.5](https://github.com/home-assistant/frontend/blob/20260930.5/src/panels/config/tools/ha-panel-tools.ts)
+- [Selektory Home Assistantu](https://github.com/home-assistant/home-assistant.io/blob/current/source/_docs/blueprint/selectors.markdown)
+
 ## Prostředí a kontroly
 
 Nainstalovaný Python na tomto počítači není automaticky kompatibilní s vybraným HA.
