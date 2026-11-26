@@ -79,7 +79,8 @@ posun neexistující hranice na
 první platnou minutu a pouze první výskyt opakované hodiny. Stavové akce se při obnově
 znovu nastavují, jednorázové se nedohánějí. Úplně vynechaný jarní interval se přeskočí.
 Po skončení bloku není implicitní opačná akce. Nové vyhodnocení ruší předchozí sekvence;
-akce mají limit 60 sekund a žádné automatické retry.
+běžné akce mají limit 60 sekund a chyby se u nich automaticky neopakují.
+Volitelnou frontu popisuje [rozhodnutí pro termohlavice](decisions/zigbee-thermostats.md).
 
 Nativní frontendové komponenty se nekopírují. `window.loadCardHelpers()` a button editor
 načtou `ha-form`/`ha-selector`; action selector načítá skutečný automatizační editor.

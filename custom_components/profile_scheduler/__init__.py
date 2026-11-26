@@ -52,7 +52,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: SchedulerConfigEntry) -> bool:
     """Load stored schedules, entities and the custom time editor."""
-    runtime = SchedulerRuntime(hass, entry.entry_id)
+    runtime = SchedulerRuntime(hass, entry.entry_id, entry.options)
     await runtime.async_load()
     entry.runtime_data = runtime
     hass.data[DOMAIN]["runtime"] = runtime
@@ -69,6 +69,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SchedulerConfigEntry) ->
             config_panel_domain=DOMAIN,
         )
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        entry.async_on_unload(entry.add_update_listener(_async_reload_options))
 
         async def stop(_: Event) -> None:
             await runtime.async_stop()
@@ -94,6 +95,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SchedulerConfigEntry) ->
         hass.data[DOMAIN].pop("runtime", None)
         raise
     return True
+
+
+async def _async_reload_options(hass: HomeAssistant, entry: SchedulerConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: SchedulerConfigEntry) -> bool:

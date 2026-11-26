@@ -9,6 +9,31 @@
     },
     "abort": {"already_configured": "Plánovač profilů je již nastavený"}
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fronta Zigbee termostatů",
+        "description": "Zadejte objekt JSON, který každému ID entity climate přiřadí přesné MQTT téma pro potvrzení. Příklad: {example}. Seznam vymažete zadáním {empty_mapping}.",
+        "data": {
+          "zigbee_thermostats": "Potvrzovací témata termostatů",
+          "zigbee_write_interval": "Minimální doba mezi zápisy",
+          "zigbee_report_timeout": "Časový limit pro potvrzení"
+        },
+        "data_description": {
+          "zigbee_thermostats": "Pro každý termostat použijte vyhrazené téma bez zástupných znaků MQTT. Potvrzovací zprávy musí obsahovat observed_at z rozšíření Zigbee2MQTT, které čte surové Zigbee rámce.",
+          "zigbee_write_interval": "Minimální interval mezi Zigbee zápisy v sekundách.",
+          "zigbee_report_timeout": "Nejdelší doba čekání na potvrzení od zařízení v sekundách."
+        }
+      }
+    },
+    "error": {
+      "invalid_thermostat_mapping": "Zadejte platný objekt JSON a každé ID entity uveďte pouze jednou.",
+      "invalid_thermostat_entity": "Každý klíč musí být platné ID entity climate, například climate.obyvaci_pokoj.",
+      "invalid_confirmation_topic": "Každá hodnota musí být platné a přesné téma MQTT bez zástupných znaků a předpony pro sdílený odběr.",
+      "duplicate_confirmation_topic": "Každý termostat musí mít vlastní potvrzovací téma.",
+      "invalid_seconds": "Zadejte konečný počet sekund, nejméně 1."
+    }
+  },
   "entity": {
     "switch": {"enabled": {"name": "Zapnuto"}},
     "select": {"profile": {"name": "Profil", "state": {"automatic": "Automaticky"}}},

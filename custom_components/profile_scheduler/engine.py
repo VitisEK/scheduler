@@ -89,6 +89,12 @@ def active_blocks(profile: Document | None, now: datetime) -> list[ActiveBlock]:
     return active
 
 
+def block_end(block: Document, anchor: date, zone: tzinfo) -> datetime:
+    """Return the UTC end of an anchored occurrence."""
+    start, end = _minute(block["start"]), _minute(block["end"])
+    return _boundary(anchor + timedelta(days=end < start), end, zone)
+
+
 def is_block_start(block: Document, now: datetime) -> bool:
     """Whether now is exactly this day's effective block start.
 

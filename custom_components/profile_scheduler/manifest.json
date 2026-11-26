@@ -1,6 +1,7 @@
 {
   "domain": "profile_scheduler",
   "name": "Profile Scheduler",
+  "after_dependencies": ["mqtt"],
   "codeowners": ["@VitisEK"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],

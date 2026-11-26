@@ -2,9 +2,9 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.components import persistent_notification
@@ -17,8 +17,9 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import ACTION_TIMEOUT, DOMAIN, SIGNAL_UPDATED, STORAGE_VERSION, default_document
-from .engine import active_blocks, is_block_start, next_change, select_profile
+from .engine import active_blocks, block_end, is_block_start, next_change, select_profile
 from .validation import async_validate_document
+from .zigbee import TemperatureRequest, ThermostatQueue, split_thermostat_actions
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -106,7 +107,9 @@ class SchedulerStore(Store[dict[str, Any]]):
 class SchedulerRuntime:
     """Own one scheduler document and its lifecycle resources."""
 
-    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry_id: str, options: Mapping[str, Any] | None = None
+    ) -> None:
         self.hass = hass
         self.entry_id = entry_id
         self.store = SchedulerStore(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}")
@@ -114,7 +117,8 @@ class SchedulerRuntime:
         self.revision = 0
         self.active_profile: dict[str, str | None] = {}
         self.next_transition: datetime | None = None
-        self.last_error: str | None = None
+        self._action_error: str | None = None
+        self._zigbee = ThermostatQueue(hass, options or {}, self._notify)
         self._compiled: dict[tuple[str, str, str, str, str], list[dict[str, Any]]] = {}
         self._lock = asyncio.Lock()
         self._timer: Callable[[], None] | None = None
@@ -151,6 +155,13 @@ class SchedulerRuntime:
         else:
             self.document, self._compiled = await async_validate_document(self.hass, self.document)
 
+    @property
+    def last_error(self) -> str | None:
+        errors = list(self._zigbee.errors.values())
+        if self._action_error:
+            errors.append(self._action_error)
+        return "\n".join(errors) or None
+
     def snapshot(self) -> dict[str, Any]:
         """Return isolated JSON values for the panel."""
         return {
@@ -169,6 +180,7 @@ class SchedulerRuntime:
         """Restore only the currently active state, never historical one-shots."""
         if self._closed or self._started:
             return
+        await self._zigbee.async_subscribe()
         self._started = True
         await self.async_evaluate(recover=True)
 
@@ -192,7 +204,9 @@ class SchedulerRuntime:
         """Block new execution immediately, then cancel pending callbacks/runs."""
         self._closed = True
         self._started = False
+        self._zigbee.cancel_scope(None)
         async with self._lock:
+            await self._zigbee.async_stop()
             await self._cancel_work()
             self.next_transition = None
 
@@ -221,6 +235,7 @@ class SchedulerRuntime:
             for task, (_, origin) in self._tasks.items()
         )
         previous_due = self.next_transition if topic_id is not None else None
+        self._zigbee.cancel_scope(topic_id)
         await self._cancel_work(wait=not self_control, topic_id=topic_id)
         self.document, self._compiled = validated, compiled
         self.revision = next_revision
@@ -231,7 +246,7 @@ class SchedulerRuntime:
             self._active_keys = {
                 key for key in self._active_keys if not key.startswith(f"{topic_id}:")
             }
-        self.last_error = None
+        self._action_error = None
         await self._evaluate_locked(
             recover=True, due=previous_due, cancel_running=False, recover_topic=topic_id
         )
@@ -294,6 +309,7 @@ class SchedulerRuntime:
         if self._closed:
             return
         now = dt_util.as_local(dt_util.utcnow())
+        assert now.tzinfo is not None
         selected_topics = [(topic, select_profile(topic, now)) for topic in self.document["topics"]]
         self.active_profile = {
             topic["id"]: profile["id"] if profile else None for topic, profile in selected_topics
@@ -301,13 +317,12 @@ class SchedulerRuntime:
         if not self._started or not self.document["enabled"]:
             self.next_transition = None
             self._active_keys.clear()
+            self._zigbee.reconcile({})
             self._notify()
             return
         recover_state = recover
-        if cancel_running:
-            await self._cancel_work()
-        generation = self._generation
         active = []
+        desired: dict[str, TemperatureRequest] = {}
         for topic, profile in selected_topics:
             if profile is not None:
                 for row, block, occurrence in active_blocks(profile, now):
@@ -315,22 +330,40 @@ class SchedulerRuntime:
                     name = next(
                         entity["name"] for entity in topic["entities"] if entity["id"] == row["id"]
                     )
+                    actions = self._compiled[
+                        (topic["id"], profile["id"], day, row["id"], block["id"])
+                    ]
+                    if self._zigbee.topics and block["mode"] == "state":
+                        actions, requests = split_thermostat_actions(
+                            block["actions"],
+                            actions,
+                            self._zigbee.topics,
+                            f"{topic['id']}:{profile['id']}:{occurrence}",
+                            name,
+                            block_end(
+                                block, date.fromisoformat(occurrence.rsplit(":", 1)[1]), now.tzinfo
+                            ),
+                        )
+                        desired.update(requests)
                     active.append(
                         (
                             topic["id"],
-                            profile["id"],
-                            day,
                             row,
                             block,
                             f"{topic['id']}:{profile['id']}:{occurrence}",
                             name,
+                            actions,
                         )
                     )
+        self._zigbee.reconcile(desired, reset=recover and recover_topic is None)
+        if cancel_running:
+            await self._cancel_work()
+        generation = self._generation
         due_local = dt_util.as_local(due) if due is not None else None
         timely = due is not None and timedelta(0) <= dt_util.as_utc(now) - dt_util.as_utc(
             due
         ) < timedelta(minutes=1)
-        for topic_id, profile_id, day, row, block, occurrence, name in active:
+        for topic_id, row, block, occurrence, name, actions in active:
             if block["mode"] == "state":
                 should_run = (
                     recover_state and (recover_topic is None or topic_id == recover_topic)
@@ -343,8 +376,7 @@ class SchedulerRuntime:
                     and due_local is not None
                     and is_block_start(block, due_local)
                 )
-            if should_run:
-                actions = self._compiled[(topic_id, profile_id, day, row["id"], block["id"])]
+            if should_run and actions:
                 action_context = Context(parent_id=self.context.id)
                 task = self.hass.async_create_background_task(
                     self._execute(actions, name, action_context),
@@ -352,7 +384,7 @@ class SchedulerRuntime:
                 )
                 self._tasks[task] = (topic_id, action_context)
                 task.add_done_callback(lambda done: self._tasks.pop(done, None))
-        self._active_keys = {occurrence for _, _, _, _, _, occurrence, _ in active}
+        self._active_keys = {occurrence for _, _, _, occurrence, _, _ in active}
         self.next_transition = next_change(self.document, now)
         if self.next_transition is not None:
             scheduled = self.next_transition
@@ -375,7 +407,7 @@ class SchedulerRuntime:
             raise
         except Exception as err:
             # Do not include payloads or template-expanded service data in logs.
-            self.last_error = (
+            self._action_error = (
                 f"Action failed ({type(err).__name__}); check the selected action and target"
             )
             _LOGGER.warning("Profile Scheduler action failed (%s)", type(err).__name__)
@@ -384,6 +416,6 @@ class SchedulerRuntime:
             try:
                 await script.async_unload()
             except Exception as err:
-                self.last_error = f"Action cleanup failed ({type(err).__name__})"
+                self._action_error = f"Action cleanup failed ({type(err).__name__})"
                 _LOGGER.warning("Profile Scheduler action cleanup failed (%s)", type(err).__name__)
                 self._notify()

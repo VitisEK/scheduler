@@ -9,6 +9,31 @@
     },
     "abort": {"already_configured": "Profile Scheduler is already configured"}
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Zigbee thermostat queue",
+        "description": "Enter a JSON object that maps each climate entity ID to its exact MQTT confirmation topic. Example: {example}. Use {empty_mapping} to clear the list.",
+        "data": {
+          "zigbee_thermostats": "Thermostat confirmation topics",
+          "zigbee_write_interval": "Minimum time between writes",
+          "zigbee_report_timeout": "Confirmation timeout"
+        },
+        "data_description": {
+          "zigbee_thermostats": "Use a dedicated topic for each thermostat, without MQTT wildcards. Confirmation reports must contain observed_at from the Zigbee2MQTT extension that reads raw Zigbee frames.",
+          "zigbee_write_interval": "Minimum interval in seconds between Zigbee writes.",
+          "zigbee_report_timeout": "Maximum time in seconds to wait for a device confirmation."
+        }
+      }
+    },
+    "error": {
+      "invalid_thermostat_mapping": "Enter a valid JSON object and list each entity ID only once.",
+      "invalid_thermostat_entity": "Every key must be a valid climate entity ID, such as climate.living_room.",
+      "invalid_confirmation_topic": "Every value must be a valid, exact MQTT topic without wildcards or a shared subscription prefix.",
+      "duplicate_confirmation_topic": "Each thermostat must have a unique confirmation topic.",
+      "invalid_seconds": "Enter a finite number of seconds, at least 1."
+    }
+  },
   "entity": {
     "switch": {"enabled": {"name": "Enabled"}},
     "select": {"profile": {"name": "Profile", "state": {"automatic": "Automatic"}}},

@@ -112,10 +112,13 @@ integrace vozu nebo nabíječky. Zachovává jejich rozsahy a validaci v HA.
   Při podzimním opakování hodiny se hranice provede pouze při prvním výskytu.
 - Akce v bloku běží jako standardní HA sekvence. Různé řádky mohou běžet souběžně.
   Následující hranice nebo změna plánu zruší stále běžící sekvence před zahájením
-  nového vyhodnocení. Limit běhu je 60 sekund; chyby se automaticky neopakují.
+  nového vyhodnocení. Běžné sekvence mají limit 60 sekund a chyby se u nich automaticky neopakují.
   Již vykonané účinky ani samostatně spuštěný skript přes `script.turn_on` nelze vrátit.
 - Vypnutí nebo odebrání integrace zruší čekající úlohy; zařízení zůstanou v posledním
   nastaveném stavu. Scheduler neposkytuje záruku exactly-once při pádu HA.
+
+Vybrané termohlavice lze zapojit do [společné fronty s potvrzením z MQTT](docs/decisions/zigbee-thermostats.md).
+Fronta je volitelná a vyžaduje ověřený zdroj reportů z hlavice.
 
 ## Správa a data
 
