@@ -37,6 +37,7 @@ RESTORABLE = {
 IDENTIFIER = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 TIME = re.compile(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 def invalid(message: str) -> None:
@@ -104,6 +105,68 @@ def _has_template(value: Any) -> bool:
     return False
 
 
+async def _async_validate_block(
+    hass: HomeAssistant,
+    block: Any,
+    day: str,
+    block_ids: set[str],
+    occupied: list[tuple[int, int, str, str]],
+) -> list[dict[str, Any]]:
+    if not isinstance(block, dict) or set(block) != {
+        "id",
+        "start",
+        "end",
+        "mode",
+        "label",
+        "color",
+        "actions",
+    }:
+        invalid("Invalid time block")
+    _id(block["id"], block_ids, "Block")
+    label = _text(block["label"], "Block label")
+    if not isinstance(block["color"], str) or not COLOR.fullmatch(block["color"]):
+        invalid("Block color must be a six-digit hex color")
+    start, end = _minute(block["start"]), _minute(block["end"], end=True)
+    if start == end:
+        invalid("Empty block; use 00:00–24:00 for a full day")
+    days = range(7) if day == "all" else (int(day),)
+    spans = []
+    for weekday in days:
+        left = weekday * 1440 + start
+        right = weekday * 1440 + end + (1440 if end < start else 0)
+        if right > 7 * 1440:
+            spans.extend([(left, 7 * 1440), (0, right - 7 * 1440)])
+        else:
+            spans.append((left, right))
+    for left, right in spans:
+        for old_left, old_right, old_day, old_block_id in occupied:
+            if max(left, old_left) < min(right, old_right):
+                invalid(
+                    "Time blocks in the same row must not overlap "
+                    f"(conflicts with {old_day}, block {old_block_id})"
+                )
+    day_name = "Every day" if day == "all" else WEEKDAYS[int(day)]
+    description = f"{label!r} ({block['start']}–{block['end']})"
+    occupied.extend((left, right, day_name, description) for left, right in spans)
+    if not isinstance(block["mode"], str) or block["mode"] not in {
+        "state",
+        "once",
+    }:
+        invalid("Block mode must be state or once")
+    actions = block["actions"]
+    if not isinstance(actions, list) or not actions or len(actions) > 50:
+        invalid("A block needs 1 to 50 native Home Assistant actions")
+    if block["mode"] == "state" and not _restorable(actions):
+        invalid(
+            "State mode accepts only repeatable state-setting actions with targets; use once for scenes, scripts and other actions"
+        )
+    try:
+        normalized = await cv.async_validate(hass, cv.SCRIPT_SCHEMA, deepcopy(actions))
+        return await async_validate_actions_config(hass, normalized)
+    except (vol.Invalid, ValueError, HomeAssistantError) as err:
+        raise HomeAssistantError("Invalid Home Assistant action configuration") from err
+
+
 async def async_validate_document(
     hass: HomeAssistant, value: Any
 ) -> tuple[dict[str, Any], dict[tuple[str, str, str, str, str], list[dict[str, Any]]]]:
@@ -135,16 +198,17 @@ async def async_validate_document(
         }:
             invalid("Invalid topic")
         _id(topic["id"], topic_ids, "Topic")
-        _text(topic["name"], "Topic name")
+        topic_name = _text(topic["name"], "Topic name")
         entities = topic["entities"]
         if not isinstance(entities, list) or len(entities) > 3200:
             invalid("Expected at most 3200 topic entities")
         entity_ids: set[str] = set()
+        entity_names: dict[str, str] = {}
         for entity in entities:
             if not isinstance(entity, dict) or set(entity) != {"id", "name", "entity_ids"}:
                 invalid("Invalid topic entity")
             _id(entity["id"], entity_ids, "Entity row")
-            _text(entity["name"], "Entity row name")
+            entity_names[entity["id"]] = _text(entity["name"], "Entity row name")
             targets = entity["entity_ids"]
             if (
                 not isinstance(targets, list)
@@ -179,7 +243,7 @@ async def async_validate_document(
             valid_days = {"all"} if mode == "daily" else set("0123456")
             if set(schedules) != valid_days:
                 invalid("Schedules must contain all keys for their mode")
-            occupied_by_row: dict[str, list[tuple[int, int]]] = {}
+            occupied_by_row: dict[str, list[tuple[int, int, str, str]]] = {}
             for day, rows in schedules.items():
                 if not isinstance(rows, list) or len(rows) > 100:
                     invalid("Expected at most 100 schedule rows")
@@ -190,73 +254,36 @@ async def async_validate_document(
                     _id(row["id"], row_ids, "Schedule row")
                     if row["id"] not in entity_ids:
                         invalid("Schedule row refers to an unknown topic entity")
+                    day_name = "Every day" if day == "all" else WEEKDAYS[int(day)]
+                    row_location = (
+                        f"Topic {topic_name!r}, profile {name!r}, "
+                        f"{day_name}, row {entity_names[row['id']]!r}"
+                    )
                     blocks = row["blocks"]
                     if not isinstance(blocks, list) or len(blocks) > 100:
-                        invalid("Expected at most 100 blocks per row")
+                        invalid(f"{row_location}: Expected at most 100 blocks per row")
                     block_ids: set[str] = set()
                     occupied = occupied_by_row.setdefault(row["id"], [])
-                    for block in blocks:
+                    for index, block in enumerate(blocks, start=1):
+                        label = block.get("label") if isinstance(block, dict) else None
+                        display = (
+                            f"{label!r} (#{index})"
+                            if isinstance(label, str) and len(label) <= 120
+                            else f"#{index}"
+                        )
+                        location = f"{row_location}, block {display}"
                         total_blocks += 1
                         if total_blocks > 2000:
-                            invalid("Expected at most 2000 blocks")
-                        if not isinstance(block, dict) or set(block) != {
-                            "id",
-                            "start",
-                            "end",
-                            "mode",
-                            "label",
-                            "color",
-                            "actions",
-                        }:
-                            invalid("Invalid time block")
-                        _id(block["id"], block_ids, "Block")
-                        _text(block["label"], "Block label")
-                        if not isinstance(block["color"], str) or not COLOR.fullmatch(
-                            block["color"]
-                        ):
-                            invalid("Block color must be a six-digit hex color")
-                        start, end = _minute(block["start"]), _minute(block["end"], end=True)
-                        if start == end:
-                            invalid("Empty block; use 00:00–24:00 for a full day")
-                        days = range(7) if day == "all" else (int(day),)
-                        spans = []
-                        for weekday in days:
-                            left = weekday * 1440 + start
-                            right = weekday * 1440 + end + (1440 if end < start else 0)
-                            if right > 7 * 1440:
-                                spans.extend([(left, 7 * 1440), (0, right - 7 * 1440)])
-                            else:
-                                spans.append((left, right))
-                        if any(
-                            max(left, old_left) < min(right, old_right)
-                            for left, right in spans
-                            for old_left, old_right in occupied
-                        ):
-                            invalid("Time blocks in the same row must not overlap")
-                        occupied.extend(spans)
-                        if not isinstance(block["mode"], str) or block["mode"] not in {
-                            "state",
-                            "once",
-                        }:
-                            invalid("Block mode must be state or once")
-                        actions = block["actions"]
-                        if not isinstance(actions, list) or not actions or len(actions) > 50:
-                            invalid("A block needs 1 to 50 native Home Assistant actions")
-                        if block["mode"] == "state" and not _restorable(actions):
-                            invalid(
-                                "State mode accepts only repeatable state-setting actions with targets; use once for scenes, scripts and other actions"
-                            )
+                            invalid(f"{location}: Expected at most 2000 blocks")
                         try:
-                            normalized = await cv.async_validate(
-                                hass, cv.SCRIPT_SCHEMA, deepcopy(actions)
+                            actions = await _async_validate_block(
+                                hass, block, day, block_ids, occupied
                             )
-                            compiled[
-                                (topic["id"], profile["id"], day, row["id"], block["id"])
-                            ] = await async_validate_actions_config(hass, normalized)
-                        except (vol.Invalid, ValueError, HomeAssistantError) as err:
-                            raise HomeAssistantError(
-                                "Invalid Home Assistant action configuration"
-                            ) from err
+                        except HomeAssistantError as err:
+                            raise HomeAssistantError(f"{location}: {err}") from err
+                        compiled[(topic["id"], profile["id"], day, row["id"], block["id"])] = (
+                            actions
+                        )
         selected = topic["active_profile"]
         if selected is not None and (not isinstance(selected, str) or selected not in profile_ids):
             invalid("The active profile does not exist in this topic")

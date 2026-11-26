@@ -6,7 +6,7 @@ import { JSDOM } from "jsdom";
 const source = (await readFile(new URL("../custom_components/profile_scheduler/frontend/panel.js", import.meta.url), "utf8"))
   .replace("export class ProfileSchedulerPanel", "class ProfileSchedulerPanel");
 
-async function setup({ editors = true, nativeTabs = false, document = { enabled: false, topics: [] } } = {}) {
+async function setup({ editors = true, nativeTabs = false, validate, document = { enabled: false, topics: [] } } = {}) {
   const dom = new JSDOM("<!doctype html><body></body>", { url: "http://ha.test/profile-scheduler", runScripts: "outside-only" });
   const { window } = dom;
   const confirmations = [];
@@ -29,8 +29,9 @@ async function setup({ editors = true, nativeTabs = false, document = { enabled:
     language: "cs", config: { time_zone: "Europe/Prague" }, states: { "climate.office": { attributes: { friendly_name: "Pracovna" } } },
     callWS: async (message) => {
       calls.push(structuredClone(message));
+      if (message.type.endsWith("/validate")) return validate?.(message.document);
       if (message.type.endsWith("/save")) {
-        assert.equal(message.revision, revision);
+        if (message.revision !== revision) throw { code: "conflict" };
         stored = structuredClone(message.document); revision++;
       } else if (message.type.endsWith("/set_profile")) { stored.topics.find((topic) => topic.id === message.topic_id).active_profile = message.profile_id; revision++; }
       else if (message.type.endsWith("/set_enabled")) { stored.enabled = message.enabled; revision++; }
@@ -39,7 +40,7 @@ async function setup({ editors = true, nativeTabs = false, document = { enabled:
   };
   window.document.body.append(panel);
   await new Promise((resolve) => window.setTimeout(resolve, 0));
-  return { dom, window, panel, calls, confirmations, read: () => stored };
+  return { dom, window, panel, calls, confirmations, read: () => stored, externalEdit: (change) => { change(stored); revision++; } };
 }
 function change(window, form, value) {
   form.dispatchEvent(new window.CustomEvent("value-changed", { detail: { value }, bubbles: true, composed: true }));
@@ -57,7 +58,7 @@ async function edit(window, panel, button, value) {
   await click(window, panel.shadowRoot, button);
   const dialog = panel.shadowRoot.querySelector("ha-dialog");
   change(window, dialog.querySelector("ha-form"), value);
-  await click(window, dialog, "Uložit");
+  await click(window, dialog, "Použít změny");
 }
 
 test("topic entities, profiles, native editors and independent activation", async () => {
@@ -70,7 +71,7 @@ test("topic entities, profiles, native editors and independent activation", asyn
     let dialog = panel.shadowRoot.querySelector("ha-dialog");
     assert.deepEqual(plain(dialog.querySelector("ha-form").schema[1].selector), { entity: { multiple: true } });
     change(window, dialog.querySelector("ha-form"), { name: "Pracovna", entity_ids: ["climate.office"] });
-    await click(window, dialog, "Uložit");
+    await click(window, dialog, "Použít změny");
     await click(window, panel.shadowRoot, "Profily");
     await edit(window, panel, "Přidat profil", { name: "Doma", schedule_mode: "daily" });
     await click(window, panel.shadowRoot, "Plán");
@@ -89,8 +90,8 @@ test("topic entities, profiles, native editors and independent activation", asyn
     change(window, form, { ...form.data, label: "21 °C", start: "06:00", end: "23:00", mode: "state", actions: [] });
     app.panel.hass = { ...app.panel.hass, states: {} };
     assert.equal(panel.shadowRoot.querySelector("ha-dialog"), dialog);
-    await click(window, dialog, "Uložit");
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, dialog, "Použít změny");
+    await click(window, panel.shadowRoot, "Uložit plán");
     const saved = app.read().topics[0];
     assert.equal(saved.profiles[0].schedules.all[0].id, saved.entities[0].id);
     assert.equal(saved.profiles[0].schedules.all[0].blocks[0].end, "23:00");
@@ -105,7 +106,7 @@ test("topic entities, profiles, native editors and independent activation", asyn
     assert.deepEqual(calls.find((call) => call.type.endsWith("/set_profile")), { type: "profile_scheduler/set_profile", topic_id: saved.id, profile_id: saved.profiles[0].id });
     await edit(window, panel, "Přidat téma", { name: "Světla" });
     await edit(window, panel, "Přidat profil", { name: "Večer", schedule_mode: "daily" });
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, panel.shadowRoot, "Uložit plán");
     const second = app.read().topics[1];
     change(window, panel.shadowRoot.querySelector("ha-form"), { active: second.profiles[0].id });
     await tick(window);
@@ -137,11 +138,11 @@ test("weekly days and profiles stay isolated; deleting an entity cleans all sche
     let dialog = panel.shadowRoot.querySelector("ha-dialog");
     change(window, dialog.querySelector("ha-form"), { label: "Tuesday", start: "09:00", end: "10:00", mode: "once" });
     change(window, dialog.querySelector("ha-selector"), [{ action: "climate.turn_on" }]);
-    await click(window, dialog, "Uložit");
+    await click(window, dialog, "Použít změny");
     day = [...panel.shadowRoot.querySelectorAll("ha-form")].find((form) => form.schema[0].name === "day");
     change(window, day, { day: "0" });
     assert.match(panel.shadowRoot.querySelector(".block").textContent, /Heat/);
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, panel.shadowRoot, "Uložit plán");
     let profiles = app.read().topics[0].profiles;
     assert.equal(profiles[0].schedules["1"][0].blocks[0].label, "Tuesday");
     assert.equal(profiles[1].schedules.all[0].blocks[0].label, "Heat");
@@ -149,7 +150,7 @@ test("weekly days and profiles stay isolated; deleting an entity cleans all sche
     await click(window, panel.shadowRoot, "Upravit řádek");
     dialog = panel.shadowRoot.querySelector("ha-dialog");
     await click(window, dialog, "Smazat");
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, panel.shadowRoot, "Uložit plán");
     profiles = app.read().topics[0].profiles;
     assert.equal(app.read().topics[0].entities.length, 0);
     assert.deepEqual(profiles[0].schedules["0"], []);
@@ -181,12 +182,12 @@ test("editing row entities updates only matching direct targets across profiles 
     await click(window, panel.shadowRoot, "Upravit řádek");
     let dialog = panel.shadowRoot.querySelector("ha-dialog");
     change(window, dialog.querySelector("ha-form"), { name: "Room", entity_ids: [] });
-    await click(window, dialog, "Uložit");
+    await click(window, dialog, "Použít změny");
     assert.match(dialog.querySelector(".error").textContent, /časovými úseky/);
     assert.deepEqual(plain(panel._document), document);
     change(window, dialog.querySelector("ha-form"), { name: "Room", entity_ids: ["climate.new", "climate.second"] });
-    await click(window, dialog, "Uložit");
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, dialog, "Použít změny");
+    await click(window, panel.shadowRoot, "Uložit plán");
     const topic = app.read().topics[0];
     assert.deepEqual(topic.entities[0].entity_ids, ["climate.new", "climate.second"]);
     for (const entry of [topic.profiles[0].schedules["0"][0], topic.profiles[0].schedules["1"][0], topic.profiles[1].schedules.all[0]]) {
@@ -199,8 +200,8 @@ test("editing row entities updates only matching direct targets across profiles 
     await click(window, panel.shadowRoot, "Upravit řádek");
     dialog = panel.shadowRoot.querySelector("ha-dialog");
     change(window, dialog.querySelector("ha-form"), { name: "Room", entity_ids: ["climate.final"] });
-    await click(window, dialog, "Uložit");
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, dialog, "Použít změny");
+    await click(window, panel.shadowRoot, "Uložit plán");
     assert.deepEqual(app.read().topics[0].profiles[1].schedules.all[0].blocks[0].actions[0].target.entity_id, ["climate.final"]);
   } finally { panel.remove(); app.dom.window.close(); }
 });
@@ -212,7 +213,7 @@ test("mode conversion copies selected schedule after confirmation", async () => 
     await click(app.window, app.panel.shadowRoot, "Profily");
     await edit(app.window, app.panel, "Upravit profil", { name: "P", schedule_mode: "weekly" });
     assert.equal(app.confirmations.length, 1);
-    await click(app.window, app.panel.shadowRoot, "Uložit");
+    await click(app.window, app.panel.shadowRoot, "Uložit plán");
     assert.deepEqual(Object.keys(app.read().topics[0].profiles[0].schedules), ["0", "1", "2", "3", "4", "5", "6"]);
   } finally { app.panel.remove(); app.dom.window.close(); }
 });
@@ -228,17 +229,17 @@ test("renaming and deleting topics and profiles updates only the selected topic"
     await edit(window, panel, "Upravit téma", { name: "Renamed" });
     await click(window, panel.shadowRoot, "Profily");
     await edit(window, panel, "Upravit profil", { name: "New", schedule_mode: "daily" });
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, panel.shadowRoot, "Uložit plán");
     assert.equal(app.read().topics[0].name, "Renamed");
     assert.equal(app.read().topics[0].profiles[0].name, "New");
     await click(window, panel.shadowRoot, "Upravit profil");
     await click(window, panel.shadowRoot.querySelector("ha-dialog"), "Smazat");
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, panel.shadowRoot, "Uložit plán");
     assert.equal(app.read().topics[0].active_profile, null);
     assert.deepEqual(app.read().topics[0].profiles, []);
     await click(window, panel.shadowRoot, "Upravit téma");
     await click(window, panel.shadowRoot.querySelector("ha-dialog"), "Smazat");
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, panel.shadowRoot, "Uložit plán");
     assert.deepEqual(app.read().topics.map((topic) => topic.id), ["t2"]);
   } finally { panel.remove(); app.dom.window.close(); }
 });
@@ -288,7 +289,7 @@ test("topic sections separate editing and preserve unsaved changes and profile s
     await click(window, panel.shadowRoot, "Entity");
     assert.match(panel.shadowRoot.textContent, /Neuložené změny/);
     assert.equal(panel._selected, "p2");
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, panel.shadowRoot, "Uložit plán");
     assert.equal(app.read().topics[0].entities[1].name, "Ložnice");
   } finally { panel.remove(); app.dom.window.close(); }
 });
@@ -324,8 +325,8 @@ test("block editor offers entity-specific values and saves ordinary HA actions",
     change(window, power, { value: "off" });
     change(window, options, { value: "High" });
     change(window, limit, { value: 16 });
-    await click(window, dialog, "Uložit");
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, dialog, "Použít změny");
+    await click(window, panel.shadowRoot, "Uložit plán");
     const saved = () => app.read().topics[0].profiles[0].schedules.all[0].blocks[0];
     assert.deepEqual(saved().actions, [
       { action: "climate.set_temperature", target: { entity_id: ["climate.office"] }, data: { temperature: 21.5 } },
@@ -338,8 +339,8 @@ test("block editor offers entity-specific values and saves ordinary HA actions",
     dialog = panel.shadowRoot.querySelector("ha-dialog");
     assert.equal(controls()[0].data.value, 21.5);
     change(window, controls()[0], { value: 19 });
-    await click(window, dialog, "Uložit");
-    await click(window, panel.shadowRoot, "Uložit");
+    await click(window, dialog, "Použít změny");
+    await click(window, panel.shadowRoot, "Uložit plán");
     assert.equal(saved().actions.length, 4);
     assert.equal(saved().actions[0].data.temperature, 19);
   } finally { panel.remove(); app.dom.window.close(); }
@@ -359,4 +360,130 @@ test("registered HA tabs switch the top bar through the native selection event",
     assert.equal(root.querySelector('[role="tabpanel"]').getAttribute("aria-labelledby"), "section-tab-profiles");
     assert.match(root.querySelector('[role="tabpanel"]').textContent, /Přidat profil/);
   } finally { panel.remove(); app.dom.window.close(); }
+});
+
+const oneProfile = (enabled = false) => ({ enabled, topics: [{
+  id: "t", name: "Topení", active_profile: "p",
+  entities: [{ id: "r", name: "Pracovna", entity_ids: ["climate.office"] }],
+  profiles: [{ id: "p", name: "Doma", schedule_mode: "daily", schedules: { all: [] } }],
+}] });
+
+test("a new view opens the active profile and labels the profile being edited", async () => {
+  const document = oneProfile(true);
+  document.topics[0].profiles.unshift({ id: "other", name: "Pryč", schedule_mode: "daily", schedules: { all: [] } });
+  const app = await setup({ document });
+  const { window, panel } = app;
+  try {
+    await click(window, panel.shadowRoot, "Plán");
+    assert.match(panel.shadowRoot.textContent, /Upravovaný profil: Doma/);
+    await click(window, panel.shadowRoot, "Pryč");
+    assert.match(panel.shadowRoot.textContent, /Upravovaný profil: Pryč/);
+    assert.match(panel.shadowRoot.querySelector(".status").textContent, /Aktivní profil: Doma/);
+    assert.match(panel.shadowRoot.querySelector(".status").textContent, /Další vyhodnocení Scheduleru/);
+  } finally { panel.remove(); app.dom.window.close(); }
+});
+
+for (const concurrent of [false, true]) {
+  test(`disabling with a draft preserves it and ${concurrent ? "protects a concurrent edit" : "allows saving afterward"}`, async () => {
+    const app = await setup({ document: oneProfile(true) });
+    const { window, panel } = app;
+    try {
+      await edit(window, panel, "Upravit téma", { name: "Nové topení" });
+      if (concurrent) app.externalEdit((stored) => { stored.topics[0].profiles[0].name = "Jiný profil"; });
+      await click(window, panel.shadowRoot, "Vypnout");
+      assert.equal(app.read().enabled, false);
+      assert.equal(app.read().topics[0].name, "Topení");
+      assert.match(panel.shadowRoot.textContent, /Nové topení/);
+      assert.match(panel.shadowRoot.textContent, /Neuložené změny/);
+      await click(window, panel.shadowRoot, "Uložit plán");
+      if (concurrent) {
+        assert.match(panel.shadowRoot.querySelector('[role="alert"]').textContent, /Plán se mezitím změnil/);
+        assert.equal(app.read().topics[0].profiles[0].name, "Jiný profil");
+        assert.equal(app.read().topics[0].name, "Topení");
+      } else {
+        assert.equal(app.read().topics[0].name, "Nové topení");
+        assert.equal(app.read().enabled, false);
+      }
+    } finally { panel.remove(); app.dom.window.close(); }
+  });
+}
+
+test("weekly conversion requires an explicit source and identifies an empty day", async () => {
+  const document = oneProfile();
+  const profile = document.topics[0].profiles[0];
+  profile.schedule_mode = "weekly";
+  profile.schedules = Object.fromEntries(Array.from({ length: 7 }, (_, day) => [String(day), []]));
+  profile.schedules["0"] = [{ id: "r", blocks: [{ id: "heat", start: "09:00", end: "10:00", label: "Teplo", mode: "state", color: "#1976d2", actions: [{ action: "climate.set_temperature", target: { entity_id: "climate.office" }, data: { temperature: 22 } }] }] }];
+  const app = await setup({ document });
+  const { window, panel } = app;
+  try {
+    await click(window, panel.shadowRoot, "Profily");
+    await click(window, panel.shadowRoot, "Upravit profil");
+    const dialog = panel.shadowRoot.querySelector("ha-dialog");
+    const form = dialog.querySelector("ha-form");
+    change(window, form, { name: "Doma", schedule_mode: "daily" });
+    assert.ok(form.schema.some((field) => field.name === "sourceDay"));
+    await click(window, dialog, "Použít změny");
+    assert.match(dialog.querySelector(".error").textContent, /Vyberte den/);
+    assert.equal(app.confirmations.length, 0);
+    change(window, form, { name: "Doma", schedule_mode: "daily", sourceDay: "1" });
+    await click(window, dialog, "Použít změny");
+    assert.match(app.confirmations[0].title, /Úterý.*prázdný/);
+    assert.equal(app.confirmations[0].confirmText, "Převést");
+    await click(window, panel.shadowRoot, "Uložit plán");
+    assert.deepEqual(app.read().topics[0].profiles[0].schedules, { all: [] });
+  } finally { panel.remove(); app.dom.window.close(); }
+});
+
+test("block validation rejects a draft in its dialog before saving", async () => {
+  const app = await setup({ document: oneProfile(), validate: (candidate) => {
+    const topic = candidate.topics[0];
+    assert.equal(topic.entities[0].id, "r");
+    const [block] = topic.profiles[0].schedules.all[0].blocks;
+    if (block.mode === "state") throw new Error("Topení / Doma / Pracovna / Scéna: incompatible state action");
+  } });
+  const { window, panel } = app;
+  try {
+    await click(window, panel.shadowRoot, "Plán");
+    await click(window, panel.shadowRoot, "Přidat úsek");
+    const dialog = panel.shadowRoot.querySelector("ha-dialog");
+    const form = dialog.querySelector("ha-form");
+    change(window, form, { ...form.data, label: "Scéna" });
+    change(window, dialog.querySelector("ha-selector"), [{ action: "scene.turn_on", target: { entity_id: "scene.party" } }]);
+    await click(window, dialog, "Použít změny");
+    assert.equal(panel.shadowRoot.querySelector("ha-dialog"), dialog);
+    assert.match(dialog.querySelector(".error").textContent, /Pracovna/);
+    assert.deepEqual(app.read().topics[0].profiles[0].schedules.all, []);
+    change(window, form, { ...form.data, label: "Scéna", mode: "once" });
+    await click(window, dialog, "Použít změny");
+    assert.equal(panel.shadowRoot.querySelector("ha-dialog"), null);
+    await click(window, panel.shadowRoot, "Uložit plán");
+    assert.equal(app.read().topics[0].profiles[0].schedules.all[0].blocks[0].mode, "once");
+  } finally { panel.remove(); app.dom.window.close(); }
+});
+
+test("reload prevents opening an editor against a stale document", async () => {
+  const app = await setup({ document: oneProfile() });
+  const { window, panel } = app;
+  const realCall = panel.hass.callWS;
+  const { promise: pending, resolve: completeReload } = Promise.withResolvers();
+  try {
+    await click(window, panel.shadowRoot, "Profily");
+    panel.hass = { ...panel.hass, callWS: async (msg) => {
+      if (msg.type.endsWith("/get")) await pending;
+      return realCall(msg);
+    } };
+    await click(window, panel.shadowRoot, "Znovu načíst");
+    await click(window, panel.shadowRoot, "Upravit profil");
+    assert.equal(panel.shadowRoot.querySelector("ha-dialog"), null);
+    app.externalEdit((stored) => { stored.topics[0].profiles[0].name = "Novější profil"; });
+    completeReload();
+    await tick(window);
+    await click(window, panel.shadowRoot, "Upravit profil");
+    assert.equal(panel.shadowRoot.querySelector("ha-dialog ha-form").data.name, "Novější profil");
+  } finally {
+    completeReload();
+    panel.remove();
+    app.dom.window.close();
+  }
 });

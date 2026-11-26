@@ -64,13 +64,15 @@ obnovte prohlížeč bez mezipaměti. Chyby načtení integrace hledejte v syst�
    akcí lze cíle dále upravit. Při změně entit řádku se přepíší přímé cíle,
    které přesně odpovídají původnímu seznamu entit řádku. Jiné cíle, oblasti
    a vnořené skripty se nepřepisují; zkontrolujte je v editoru akcí.
-4. Uložte plán a v záložce **Profily** vyberte aktivní profil tématu. Každé téma lze ovládat zvlášť
+4. Dialog uzavřete tlačítkem **Použít změny**. Návrh zapište do HA tlačítkem
+   **Uložit plán**. V záložce **Profily** vyberte aktivní profil tématu. Každé téma lze ovládat zvlášť
    také z automatizace pomocí příslušné entity výběru v HA.
 5. Zapněte plánovač. Při zapnutí se ihned použijí aktuální stavové úseky.
 
 Profily se automaticky nepřepínají podle dne. Týdenní plán určuje, co dělá
-zvolený profil v jednotlivých dnech. Změna režimu plánu nahradí předchozí plány
-kopií vybraného dne po potvrzení v editoru.
+zvolený profil v jednotlivých dnech. Při převodu na denní plán v dialogu vyberte
+zdrojový den a potvrďte nahrazení týdne. Noční úsek se v týdenní ose zobrazí
+i v následujícím dni. **Vypnout** zastaví plánovač a ponechá návrh k dokončení.
 
 ## Podporované akce
 

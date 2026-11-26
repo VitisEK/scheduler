@@ -279,3 +279,140 @@ async def test_invalid_overlap_save_does_not_replace_running_or_stored_plan(hass
     await reloaded.async_load()
     assert reloaded.document == plan
     assert reloaded.revision == 1
+
+
+async def test_websocket_validate_leaves_running_and_stored_plan_unchanged(
+    hass, runtime, schedule_document, action_calls, hass_ws_client
+):
+    from custom_components.profile_scheduler.websocket import async_register_websocket
+
+    await runtime.async_save(schedule_document, runtime.revision)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    before = runtime.snapshot()
+    calls_before = deepcopy(action_calls)
+    assert calls_before
+
+    draft_topic = topic("draft")
+    draft_topic["entities"][0]["entity_ids"] = ["climate.scheduler_test"]
+    candidate = block("draft-block", "00:00", "24:00")
+    candidate["actions"] = [
+        {
+            "action": "climate.set_temperature",
+            "target": {"entity_id": "climate.scheduler_test"},
+            "data": {"temperature": 25},
+        }
+    ]
+    draft_topic["profiles"][0]["schedules"]["0"] = [{"id": "row", "blocks": [candidate]}]
+    hass.data["profile_scheduler"] = {"runtime": runtime}
+    async_register_websocket(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(runtime.store, "async_save", wraps=runtime.store.async_save) as store_save:
+        await client.send_json(
+            {
+                "id": 1,
+                "type": "profile_scheduler/validate",
+                "document": {"enabled": True, "topics": [draft_topic]},
+            }
+        )
+        assert await client.receive_json() == {
+            "id": 1,
+            "type": "result",
+            "success": True,
+            "result": None,
+        }
+        await hass.async_block_till_done(wait_background_tasks=True)
+        store_save.assert_not_called()
+    assert runtime.snapshot() == before
+    assert action_calls == calls_before
+    reloaded = SchedulerRuntime(hass, "runtime-test")
+    await reloaded.async_load()
+    assert reloaded.document == before["document"]
+    assert reloaded.revision == before["revision"]
+
+
+async def test_websocket_validate_requires_a_document_dict(hass, hass_ws_client):
+    from custom_components.profile_scheduler.websocket import async_register_websocket
+
+    async_register_websocket(hass)
+    client = await hass_ws_client(hass)
+    for message_id, fields, message in (
+        (1, {}, "required key not provided at 'document'. Got <redacted>"),
+        (
+            2,
+            {"document": [{"actions": [{"data": {"message": "private payload"}}]}]},
+            "expected dict at 'document'. Got <redacted>",
+        ),
+    ):
+        await client.send_json({"id": message_id, "type": "profile_scheduler/validate", **fields})
+        assert await client.receive_json() == {
+            "id": message_id,
+            "type": "result",
+            "success": False,
+            "error": {"code": "invalid_format", "message": message},
+        }
+
+
+@pytest.mark.parametrize(
+    ("changes", "weekday", "message"),
+    [
+        (
+            {"start": "05:00"},
+            "Sunday",
+            "Time blocks in the same row must not overlap (conflicts with Monday, block 'On' (05:00–07:00))",
+        ),
+        (
+            {"actions": [{"event": "private payload"}]},
+            "Monday",
+            "State mode accepts only repeatable state-setting actions with targets; "
+            "use once for scenes, scripts and other actions",
+        ),
+        (
+            {"mode": "once", "actions": [{"private payload": "invalid action"}]},
+            "Monday",
+            "Invalid Home Assistant action configuration",
+        ),
+        (
+            {"start": "25:00"},
+            "Monday",
+            "Time must be HH:MM; 24:00 is valid only as an end",
+        ),
+        ({"id": "invalid block id"}, "Monday", "Block: invalid or duplicate ID"),
+    ],
+)
+async def test_validate_and_save_share_contextual_wire_errors(
+    hass, runtime, hass_ws_client, changes, weekday, message
+):
+    from custom_components.profile_scheduler.websocket import async_register_websocket
+
+    draft_topic = topic()
+    schedules = draft_topic["profiles"][0]["schedules"]
+    schedules["6"] = [{"id": "row", "blocks": [block("overnight")]}]
+    candidate = block("edited", "06:00", "07:00")
+    candidate.update(changes)
+    schedules["0"] = [{"id": "row", "blocks": [candidate]}]
+    document = {"enabled": True, "topics": [draft_topic]}
+
+    hass.data["profile_scheduler"] = {"runtime": runtime}
+    async_register_websocket(hass)
+    client = await hass_ws_client(hass)
+    for message_id, command, fields in (
+        (1, "validate", {}),
+        (2, "save", {"revision": runtime.revision}),
+    ):
+        await client.send_json(
+            {
+                "id": message_id,
+                "type": f"profile_scheduler/{command}",
+                "document": document,
+                **fields,
+            }
+        )
+        assert await client.receive_json() == {
+            "id": message_id,
+            "type": "result",
+            "success": False,
+            "error": {
+                "code": "home_assistant_error",
+                "message": f"Topic 'one', profile 'Profile', {weekday}, row 'Row', block 'On' (#1): {message}",
+            },
+        }

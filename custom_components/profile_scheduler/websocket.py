@@ -9,6 +9,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
 from .runtime import RevisionConflict, SchedulerRuntime
+from .validation import async_validate_document
 
 
 def _runtime(hass: HomeAssistant) -> SchedulerRuntime:
@@ -21,7 +22,13 @@ def _runtime(hass: HomeAssistant) -> SchedulerRuntime:
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
     """Register stable handlers once per HA process."""
-    for handler in (websocket_get, websocket_save, websocket_set_profile, websocket_set_enabled):
+    for handler in (
+        websocket_get,
+        websocket_save,
+        websocket_validate,
+        websocket_set_profile,
+        websocket_set_enabled,
+    ):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -37,7 +44,7 @@ async def websocket_get(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/save",
-        vol.Required("document"): dict,
+        vol.Required(vol.Secret("document")): dict,
         vol.Required("revision"): vol.All(int, vol.Range(min=0)),
     }
 )
@@ -55,6 +62,19 @@ async def websocket_save(
         connection.send_error(msg["id"], "conflict", str(err))
         return
     connection.send_result(msg["id"], runtime.snapshot())
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/validate", vol.Required(vol.Secret("document")): dict}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_validate(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Validate a draft without applying it to the scheduler."""
+    await async_validate_document(hass, msg["document"])
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

@@ -59,7 +59,8 @@ vyřeš nálezy a spusť dostupné kontroly.
 3. **Panel `frontend/panel.js`:** vlastní osa a struktura profilů/řádků, nativní `ha-form`,
    `ha-selector` pro entity a akce, `ha-dialog`, HA motivy. Není potřeba npm build při instalaci.
 4. **API:** administrátorské websocket příkazy `profile_scheduler/get`, `/save`,
-   `/set_profile`, `/set_enabled`; optimistická revize brání přepsání z jiného editoru.
+   `/validate`, `/set_profile`, `/set_enabled`. Validace návrh nezapisuje.
+   Optimistická revize brání přepsání z jiného editoru.
 5. **Správa:** jedna config entry, nativní switch, select a senzory; soukromé plány
    může měnit administrátor nebo systémová automatizace.
 6. **Distribuce:** HACS vlastní repozitář typu integration, `hacs.json` v kořeni,
@@ -114,6 +115,13 @@ Při změnách panelu ověřte dotčený postup na úzké i široké obrazovce, 
 světlém i tmavém motivu a s klávesnicí. Zachovejte stav rozpracovaných úprav
 při přepínání pohledu. Uvádějte zvlášť ověření s náhražkami komponent a
 ověření ve skutečném frontendu HA.
+
+Týdenní osa zobrazuje po půlnoci pokračování v následujícím dni. Úprava
+pokračování pracuje s původním úsekem. Převod týdne na denní plán vyžaduje
+výslovný výběr zdrojového dne a potvrzení nahrazení ostatních dnů.
+Dialogy mění rozpracovaný návrh. Hlavní uložení zapisuje revizi do HA.
+Vypnutí je samostatný okamžitý příkaz a zachová návrh. Jeho revizi lze
+posunout jen tehdy, pokud se mezitím změnilo pouze zapnutí plánovače.
 
 - [Home Assistant Frontend Design a galerie komponent](https://github.com/home-assistant/developers.home-assistant/blob/master/docs/frontend/design.md)
 - [Dokumentované rozhraní vlastního panelu](https://github.com/home-assistant/developers.home-assistant/blob/master/docs/frontend/custom-ui/creating-custom-panels.md)

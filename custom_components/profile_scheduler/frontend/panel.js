@@ -1,14 +1,24 @@
 /* Native HA controls surround the only custom UI: the daily timeline. */
 const TEXT = {
   cs: {
-    sectionEntities: "Entity", sectionProfiles: "Profily", sectionPlan: "Plán", topics: "Témata", addTopic: "Přidat téma", editTopic: "Upravit téma", schedule_mode: "Režim plánu", daily: "Každý den", weekly: "Podle dne v týdnu", changeMode: "Změnit režim plánu? Stávající plány budou nahrazeny kopií vybraného dne.", day: "Den plánu", title: "Scheduler", profiles: "Profily", addProfile: "Přidat profil", editProfile: "Upravit profil",
+    applyChanges: "Použít změny", savePlan: "Uložit plán", convert: "Převést", discardChanges: "Zahodit změny",
+    editingProfile: "Upravovaný profil", runtimeNext: "Další vyhodnocení Scheduleru",
+    sourceDay: "Zdrojový den", chooseSourceDay: "Vyberte den, jehož plán se má používat každý den.",
+    copyToWeek: "Zkopírovat denní plán do všech dnů týdne?",
+    copyFromDay: (day) => `Použít tento den jako plán pro každý den? Zdroj: ${day}. Ostatní dny budou nahrazeny.`,
+    emptySource: "Zdrojový den nemá žádné úseky. Výsledný denní plán bude prázdný.",
+    saveBeforeControl: "Před zapnutím nebo změnou aktivního profilu uložte či zahoďte rozpracované změny.",
+    saveEffect: "Uložení může ihned použít aktuální úseky aktivních profilů.",
+    invalidTime: "Zadejte platný začátek a konec jako HH:MM. Hodnota 24:00 je povolená jen jako konec.",
+    draftChanged: "Návrh se při kontrole změnil. Znovu použijte změny.",
+    sectionEntities: "Entity", sectionProfiles: "Profily", sectionPlan: "Plán", topics: "Témata", addTopic: "Přidat téma", editTopic: "Upravit téma", schedule_mode: "Režim plánu", daily: "Každý den", weekly: "Podle dne v týdnu", day: "Den plánu", title: "Scheduler", profiles: "Profily", addProfile: "Přidat profil", editProfile: "Upravit profil",
     addRow: "Přidat řádek", editRow: "Upravit řádek", addBlock: "Přidat úsek", editBlock: "Upravit úsek",
     name: "Název", weekdays: "Dny pro automatický výběr", entities: "Výchozí cílové entity", entity_ids: "Entity",
     start: "Začátek (HH:MM)", end: "Konec (HH:MM nebo 24:00)", label: "Popisek úseku",
     mode: "Vykonávání", state: "Stav – obnovit také po restartu", once: "Jednorázově – pouze na začátku",
-    color: "Barva", actions: "Akce Home Assistant", save: "Uložit", cancel: "Zrušit", remove: "Smazat",
+    color: "Barva", actions: "Akce Home Assistant", cancel: "Zrušit", remove: "Smazat",
     confirm: "Opravdu smazat?", enabled: "Plán je zapnutý", disabled: "Plán je vypnutý", enable: "Zapnout", disable: "Vypnout",
-    active: "Aktivní profil", next: "Nejbližší změna", automatic: "Automaticky podle dnů", manual: "Ruční výběr profilu",
+    active: "Aktivní profil", automatic: "Automaticky podle dnů", manual: "Ruční výběr profilu",
     noProfile: "Žádný profil", empty: "Vyberte nebo vytvořte profil a přidejte řádek s cílovými entitami.",
     noRows: "Přidejte první řádek a pak časové úseky. Kliknutí na prázdnou osu přidá půlhodinový úsek.",
     unsaved: "Neuložené změny", saved: "Uloženo", reload: "Znovu načíst", error: "Chyba",
@@ -17,23 +27,33 @@ const TEXT = {
     stateHelp: "Stavové úseky obnovují teplotu a jiné nastavené hodnoty. Scény, skripty a složité sekvence používejte jednorázově. Za koncem úseku zůstane poslední stav; pro vypnutí přidejte další úsek.",
     entityValues: "Hodnoty entit", temperature: "Teplota", on: "Zapnuto", off: "Vypnuto", value: "Hodnota",
     actionHelp: "Cíle a parametry upravte přímo v nativním editoru akcí. Cíle řádku se předvyplní pouze do první nově vytvořené akce.",
-    overlap: "Časy musí mít formát HH:MM a úseky jednoho řádku se nesmějí překrývat.",
     chooseAction: "Přidejte alespoň jednu akci v editoru Home Assistantu.", conflict: "Plán se mezitím změnil. Neuložený návrh zůstal zde; zkopírujte jej nebo znovu načtěte aktuální plán.",
     discard: "Zahodit neuložené změny a načíst uložený plán?", blankName: "Vyplňte název nebo popisek.",
     clearRowTargets: "Řádek s časovými úseky musí mít cílové entity. Nejprve odstraňte jeho úseky ze všech profilů a dnů.",
     group: "Skupina akcí", timeAxis: "Denní časová osa od 00:00 do 24:00, krok 30 minut",
     colors: ["Modrá", "Zelená", "Oranžová", "Fialová", "Červená", "Tyrkysová"],
     days: ["Pondělí", "Úterý", "Středa", "Čtvrtek", "Pátek", "Sobota", "Neděle"],
+    carryFrom: ["z pondělí", "z úterý", "ze středy", "ze čtvrtka", "z pátku", "ze soboty", "z neděle"],
   },
   en: {
-    sectionEntities: "Entities", sectionProfiles: "Profiles", sectionPlan: "Schedule", topics: "Topics", addTopic: "Add topic", editTopic: "Edit topic", schedule_mode: "Schedule mode", daily: "Every day", weekly: "By weekday", changeMode: "Change schedule mode? Existing plans will be replaced with a copy of the selected day.", day: "Plan day", title: "Scheduler", profiles: "Profiles", addProfile: "Add profile", editProfile: "Edit profile",
+    applyChanges: "Apply changes", savePlan: "Save schedule", convert: "Convert", discardChanges: "Discard changes",
+    editingProfile: "Profile being edited", runtimeNext: "Next scheduler evaluation",
+    sourceDay: "Source weekday", chooseSourceDay: "Select the weekday whose schedule will run every day.",
+    copyToWeek: "Copy the daily schedule to every weekday?",
+    copyFromDay: (day) => `Use this weekday's schedule every day? Source: ${day}. The other days will be replaced.`,
+    emptySource: "The source day has no time blocks. The resulting daily schedule will be empty.",
+    saveBeforeControl: "Save or discard the draft before enabling the scheduler or changing the active profile.",
+    saveEffect: "Saving may immediately apply the current time blocks of active profiles.",
+    invalidTime: "Enter a valid start and end as HH:MM. Use 24:00 only as an end time.",
+    draftChanged: "The draft changed during validation. Apply the changes again.",
+    sectionEntities: "Entities", sectionProfiles: "Profiles", sectionPlan: "Schedule", topics: "Topics", addTopic: "Add topic", editTopic: "Edit topic", schedule_mode: "Schedule mode", daily: "Every day", weekly: "By weekday", day: "Plan day", title: "Scheduler", profiles: "Profiles", addProfile: "Add profile", editProfile: "Edit profile",
     addRow: "Add row", editRow: "Edit row", addBlock: "Add time block", editBlock: "Edit time block",
     name: "Name", weekdays: "Days for automatic selection", entities: "Default target entities", entity_ids: "Entities",
     start: "Start (HH:MM)", end: "End (HH:MM or 24:00)", label: "Block label",
     mode: "Execution", state: "State – also restore on restart", once: "One shot – only at the start",
-    color: "Color", actions: "Home Assistant actions", save: "Save", cancel: "Cancel", remove: "Delete",
+    color: "Color", actions: "Home Assistant actions", cancel: "Cancel", remove: "Delete",
     confirm: "Delete this item?", enabled: "Schedule is enabled", disabled: "Schedule is disabled", enable: "Enable", disable: "Disable",
-    active: "Active profile", next: "Next change", automatic: "Automatic by weekday", manual: "Manual profile override",
+    active: "Active profile", automatic: "Automatic by weekday", manual: "Manual profile override",
     noProfile: "No profile", empty: "Select or create a profile, then add a row with target entities.",
     noRows: "Add your first row, then time blocks. Click an empty timeline to add a 30-minute block.",
     unsaved: "Unsaved changes", saved: "Saved", reload: "Reload", error: "Error",
@@ -42,13 +62,13 @@ const TEXT = {
     stateHelp: "State blocks restore temperature and other set values. Use one-shot mode for scenes, scripts and complex sequences. The last state remains after a block ends; add another block to turn a device off.",
     entityValues: "Entity values", temperature: "Temperature", on: "On", off: "Off", value: "Value",
     actionHelp: "Edit targets and parameters in the native action editor. Row targets prefill only the first newly created action.",
-    overlap: "Use HH:MM times; blocks in the same row must not overlap.",
     chooseAction: "Add at least one action in the Home Assistant editor.", conflict: "The schedule changed elsewhere. Your draft is still here; copy it or reload the current schedule.",
     discard: "Discard unsaved changes and reload the saved schedule?", blankName: "Enter a name or label.",
     clearRowTargets: "A row with time blocks must have target entities. First remove its blocks from every profile and day.",
     group: "Action group", timeAxis: "Daily timeline from 00:00 to 24:00 in 30-minute steps",
     colors: ["Blue", "Green", "Orange", "Purple", "Red", "Teal"],
     days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    carryFrom: ["from Monday", "from Tuesday", "from Wednesday", "from Thursday", "from Friday", "from Saturday", "from Sunday"],
   },
 };
 const COLORS = ["#1976d2", "#287d3c", "#a94f00", "#8050ad", "#bc3039", "#007b83"];
@@ -147,7 +167,7 @@ export class ProfileSchedulerPanel extends HTMLElement {
     window.addEventListener("beforeunload", this._onUnload);
     if (this.hass && !this._loaded) void this._load();
     this._timer = window.setInterval(() => {
-      if (this._loaded && !this._dirty && !this._dialog && !this._busy) void this._refreshStatus();
+      if (this._loaded && !this._loading && !this._dirty && !this._dialog && !this._busy) void this._refreshStatus();
     }, 30000);
   }
   disconnectedCallback() {
@@ -160,14 +180,15 @@ export class ProfileSchedulerPanel extends HTMLElement {
   _button(label, action, secondary = false) {
     const button = el("ha-button", label);
     if (secondary) button.setAttribute("appearance", "plain");
-    button.disabled = this._busy;
+    button.disabled = this._busy || this._loading;
     button.addEventListener("click", async () => {
+      if (this._busy || this._loading) return;
       button.disabled = true;
       try { await action(); }
       catch (err) {
         if (this._dialog) this._dialog.querySelector(".error").textContent = err.message || String(err);
         else { this._error = err.message || String(err); this._render(); }
-      } finally { button.disabled = this._busy; }
+      } finally { button.disabled = this._busy || this._loading; }
     });
     return button;
   }
@@ -183,7 +204,9 @@ export class ProfileSchedulerPanel extends HTMLElement {
     return this._editors;
   }
   async _load() {
+    if (this._loading || this._dialog) return;
     this._loading = true;
+    if (this._loaded) this._render();
     try {
       const result = await this.hass.callWS({ type: "profile_scheduler/get" });
       this._document = clone(result.document);
@@ -200,7 +223,7 @@ export class ProfileSchedulerPanel extends HTMLElement {
   async _refreshStatus() {
     try {
       const result = await this.hass.callWS({ type: "profile_scheduler/get" });
-      if (this._dirty || this._dialog) return;
+      if (this._loading || this._dirty || this._dialog || this._busy || result.revision < this._revision) return;
       this._document = clone(result.document);
       this._revision = result.revision;
       this._status = result;
@@ -212,11 +235,17 @@ export class ProfileSchedulerPanel extends HTMLElement {
     const topics = this._document.topics;
     this._topic = topics.some((topic) => topic.id === this._topic) ? this._topic : topics[0]?.id;
     const topic = topics.find((item) => item.id === this._topic);
-    this._selected = topic?.profiles.some((profile) => profile.id === this._selected) ? this._selected : topic?.profiles[0]?.id;
+    if (!topic?.profiles.some((profile) => profile.id === this._selected)) {
+      this._selected = this._defaultProfile(topic);
+    }
     this._day ??= "0";
+  }
+  _defaultProfile(topic) {
+    return topic?.profiles.find((profile) => profile.id === topic.active_profile)?.id ?? topic?.profiles[0]?.id;
   }
   _changed() { this._dirty = true; this._error = ""; this._render(); }
   async _save() {
+    if (this._busy || this._loading || !this._dirty) return;
     this._busy = true;
     this._render();
     try {
@@ -227,15 +256,34 @@ export class ProfileSchedulerPanel extends HTMLElement {
     } finally { this._busy = false; this._render(); }
   }
   async _mutate(command) {
-    if (this._dirty) { this._error = this._t("unsaved"); this._render(); return; }
+    if (this._busy || this._loading) return;
+    const disabling = command.type === "profile_scheduler/set_enabled" && !command.enabled;
+    if (this._dirty && !disabling) { this._error = this._t("saveBeforeControl"); this._render(); return; }
     this._busy = true;
-    try { await this.hass.callWS(command); await this._load(); }
+    this._render();
+    try {
+      const result = await this.hass.callWS(command);
+      if (this._dirty) {
+        // Merge only the toggle into the draft. An unrelated concurrent update
+        // must still trigger the server's revision conflict on the next save.
+        const expected = { ...this._status.document, enabled: false };
+        if (this._status.revision === this._revision &&
+            JSON.stringify(result.document) === JSON.stringify(expected)) {
+          this._revision = result.revision;
+        }
+        this._document.enabled = false;
+        this._status = result;
+        this._error = this._revision === result.revision ? "" : this._t("conflict");
+      } else {
+        await this._load();
+      }
+    }
     catch (err) { this._error = err.message || String(err); }
     finally { this._busy = false; this._render(); }
   }
-  async _confirm(text) {
+  async _confirm(text, confirmText = this._t("remove")) {
     if (!this._helpers) throw new Error(this._t("unavailable"));
-    return this._helpers.showConfirmationDialog(this, { title: text, confirmText: this._t("remove"), dismissText: this._t("cancel"), destructive: true });
+    return this._helpers.showConfirmationDialog(this, { title: text, confirmText, dismissText: this._t("cancel"), destructive: true });
   }
   _form(schema, data, update) {
     const form = el("ha-form");
@@ -247,9 +295,18 @@ export class ProfileSchedulerPanel extends HTMLElement {
     return form;
   }
 
-  async _editor(kind, profile, row, existing, startMinute = 0, commitRow = () => {}) {
-    if (this._busy || this._dialog) return;
+  async _validateProfile(topic, profile, entities = topic.entities) {
+    await this.hass.callWS({
+      type: "profile_scheduler/validate",
+      document: { enabled: false, topics: [{ ...topic, entities, active_profile: null, profiles: [profile] }] },
+    });
+  }
+
+  async _editor(kind, profile, row, existing, startMinute = 0, commitRow = () => {}, scheduleKey) {
+    if (this._busy || this._loading || this._dialog) return;
+    const document = this._document;
     if (!await this._nativeEditors()) { this._error = this._t("bootstrap"); this._render(); return; }
+    if (this._busy || this._loading || this._dialog || this._document !== document) return;
     const draft = clone(existing || (kind === "topic" ? { id: newId(), name: "", entities: [], active_profile: null, profiles: [] }
       : kind === "profile" ? { id: newId(), name: "", schedule_mode: "daily", schedules: { all: [] } }
       : kind === "row" ? { id: newId(), name: "", entity_ids: [] }
@@ -258,7 +315,7 @@ export class ProfileSchedulerPanel extends HTMLElement {
     // it has not yet been imported in this browser session.
     if (!customElements.get("ha-dialog")) {
       const name = await this._helpers.showPromptDialog(this, { title: this._t(kind === "block" ? "label" : "name"), defaultValue: draft.name || draft.label || "" });
-      if (name === null) return;
+      if (name === null || this._busy || this._loading || this._dialog || this._document !== document) return;
       draft[kind === "block" ? "label" : "name"] = name;
     }
     if (!customElements.get("ha-dialog")) { this._error = this._t("unavailable"); this._render(); return; }
@@ -270,15 +327,40 @@ export class ProfileSchedulerPanel extends HTMLElement {
     const body = el("div", undefined, "editor-body");
     const dialogError = el("p", "", "error");
     dialogError.setAttribute("role", "alert");
+    dialogError.tabIndex = -1;
+    const showError = (message) => {
+      dialogError.textContent = message;
+      dialogError.focus();
+    };
+    const checkProfile = async (...args) => {
+      try {
+        await this._validateProfile(...args);
+        return this._dialog === dialog;
+      } catch (err) {
+        if (this._dialog === dialog) showError(err.message || String(err));
+        return false;
+      }
+    };
     let form;
+    let sourceDay;
     if (kind === "topic" || kind === "profile") {
       const schema = [{ name: "name", required: true, selector: { text: {} } }];
       if (kind === "profile") schema.push({ name: "schedule_mode", selector: { select: { options: [
         { value: "daily", label: this._t("daily") }, { value: "weekly", label: this._t("weekly") },
       ] } } });
+      const sourceField = { name: "sourceDay", required: true, selector: { select: {
+        options: this._t("days").map((label, index) => ({ label, value: String(index) })),
+      } } };
       form = this._form(schema, { name: draft.name, schedule_mode: draft.schedule_mode }, (value) => {
-        draft.name = value.name;
-        if (kind === "profile" && value.schedule_mode) draft.schedule_mode = value.schedule_mode;
+        if ("name" in value) draft.name = value.name;
+        if (kind !== "profile" || !value.schedule_mode) return;
+        draft.schedule_mode = value.schedule_mode;
+        const needsSource = existing?.schedule_mode === "weekly" && draft.schedule_mode === "daily";
+        sourceDay = needsSource ? value.sourceDay : undefined;
+        if (needsSource !== form.schema.includes(sourceField)) {
+          form.schema = needsSource ? [...schema, sourceField] : schema;
+        }
+        form.data = { name: draft.name, schedule_mode: draft.schedule_mode, sourceDay };
       });
     } else if (kind === "row") {
       form = this._form([
@@ -407,19 +489,35 @@ export class ProfileSchedulerPanel extends HTMLElement {
       } else row.blocks.splice(row.blocks.findIndex((block) => block.id === draft.id), 1);
       close(); this._changed();
     }, true));
-    footer.append(this._button(this._t("cancel"), close, true), this._button(this._t("save"), async () => {
-      if (!(draft.name || draft.label || "").trim()) { dialogError.textContent = this._t("blankName"); return; }
+    footer.append(this._button(this._t("cancel"), close, true), this._button(this._t("applyChanges"), async () => {
+      dialogError.textContent = "";
+      if (!(draft.name || draft.label || "").trim()) { showError(this._t("blankName")); return; }
+      const topic = this._document.topics.find((item) => item.id === this._topic);
       if (kind === "block") {
         if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.start) || !/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/.test(draft.end) || draft.start === draft.end) {
-          dialogError.textContent = this._t("overlap"); return;
+          showError(this._t("invalidTime")); return;
         }
-        if (!draft.actions.length) { dialogError.textContent = this._t("chooseAction"); return; }
+        if (!draft.actions.length) { showError(this._t("chooseAction")); return; }
+        const key = scheduleKey ?? (profile.schedule_mode === "daily" ? "all" : this._day);
+        const checked = clone(draft);
+        const schedules = Object.fromEntries(Object.entries(profile.schedules).map(([day, rows]) => [
+          day, rows.filter((item) => item.id === row.id),
+        ]));
+        schedules[key] = [{
+          id: row.id,
+          blocks: [...row.blocks.filter((block) => block.id !== checked.id), checked],
+        }];
+        const entity = { id: row.id, name: row.name, entity_ids: row.entity_ids };
+        if (!await checkProfile(topic, { ...profile, schedules }, [entity])) return;
+        if (JSON.stringify(checked) !== JSON.stringify(draft)) {
+          showError(this._t("draftChanged"));
+          return;
+        }
       }
-      const topic = this._document.topics.find((item) => item.id === this._topic);
       if (kind === "row" && existing) {
         const rows = topic.profiles.flatMap((item) => Object.values(item.schedules).flat().filter((entry) => entry.id === existing.id));
         if (existing.entity_ids.length && !draft.entity_ids.length && rows.some((entry) => entry.blocks.length)) {
-          dialogError.textContent = this._t("clearRowTargets"); return;
+          showError(this._t("clearRowTargets")); return;
         }
         const previous = existing.entity_ids;
         const matches = (value) => {
@@ -437,10 +535,27 @@ export class ProfileSchedulerPanel extends HTMLElement {
         }
       }
       if (kind === "profile" && existing && draft.schedule_mode !== existing.schedule_mode) {
-        if (!await this._confirm(this._t("changeMode"))) return;
-        const source = existing.schedules[existing.schedule_mode === "daily" ? "all" : this._day] || [];
-        draft.schedules = draft.schedule_mode === "daily" ? { all: clone(source) }
-          : Object.fromEntries(Array.from({ length: 7 }, (_, day) => [String(day), clone(source)]));
+        const toDaily = draft.schedule_mode === "daily";
+        if (toDaily && (typeof sourceDay !== "string" || !/^[0-6]$/.test(sourceDay))) {
+          showError(this._t("chooseSourceDay"));
+          return;
+        }
+        const source = existing.schedules[toDaily ? sourceDay : "all"] || [];
+        let message = toDaily ? this._t("copyFromDay")(this._t("days")[Number(sourceDay)]) : this._t("copyToWeek");
+        if (toDaily && !source.some((row) => row.blocks.length)) message += " " + this._t("emptySource");
+        const selectedDay = sourceDay;
+        const checked = {
+          ...draft,
+          schedules: toDaily ? { all: clone(source) }
+            : Object.fromEntries(this._t("days").map((_, day) => [String(day), clone(source)])),
+        };
+        if (!await this._confirm(message, this._t("convert")) || this._dialog !== dialog) return;
+        if (!await checkProfile(topic, checked)) return;
+        if (draft.schedule_mode !== checked.schedule_mode || draft.name !== checked.name || sourceDay !== selectedDay) {
+          showError(this._t("draftChanged"));
+          return;
+        }
+        draft.schedules = checked.schedules;
       } else if (kind === "profile" && !existing && draft.schedule_mode === "weekly") {
         draft.schedules = Object.fromEntries(Array.from({ length: 7 }, (_, day) => [String(day), []]));
       }
@@ -539,7 +654,7 @@ export class ProfileSchedulerPanel extends HTMLElement {
       .toolbar,.status,.footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.toolbar{margin:16px 0}.status{padding:16px;border-radius:var(--ha-card-border-radius,12px);background:var(--card-background-color)}
       .error{color:var(--error-color);white-space:pre-wrap}.notice{padding:16px;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px}
       .profiles{display:flex;gap:8px;flex-wrap:wrap}.selected{outline:2px solid var(--primary-color);border-radius:var(--ha-card-border-radius,12px)}
-      .scroll{overflow-x:auto;padding:4px}.grid{min-width:850px}.row{display:grid;grid-template-columns:200px 1fr;gap:12px;margin-bottom:12px}.row-label{display:flex;flex-direction:column;align-items:flex-start;gap:4px;overflow-wrap:anywhere}
+      .scroll{container-type:inline-size;overflow-x:auto;padding:4px}.grid{min-width:850px}.row{display:grid;grid-template-columns:200px minmax(0,1fr);gap:12px;margin-bottom:12px}.row-label{display:flex;flex-direction:column;align-items:flex-start;gap:4px;overflow-wrap:anywhere}
       .track{position:relative;height:64px;background:repeating-linear-gradient(to right,var(--divider-color) 0,var(--divider-color) 1px,transparent 1px,transparent calc(100% / 48));border:1px solid var(--divider-color);border-radius:8px}
       .ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--secondary-text-color)}.ticks span:last-child{transform:translateX(-2px)}
       .palette{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px;padding:8px;border:1px solid var(--divider-color);border-radius:8px;min-inline-size:0}
@@ -547,11 +662,20 @@ export class ProfileSchedulerPanel extends HTMLElement {
       .color-choice[aria-pressed="true"]{outline:2px solid var(--primary-color);outline-offset:-2px;font-weight:bold}
       .color-swatch{display:inline-block;vertical-align:middle;width:1em;height:1em;border:1px solid var(--divider-color);border-radius:3px}
       .block-list .color-swatch{margin-inline-end:6px}
-      .block-list{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.block-list ha-button{font-size:12px}
+      .block-list{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.block-list ha-button{max-width:100%;overflow-wrap:anywhere}
+      @container (max-width:600px){
+        .grid{min-width:0}
+        .row{grid-template-columns:minmax(0,1fr);gap:4px;padding:0 0 12px;border-bottom:1px solid var(--divider-color)}
+        .row.axis,.row .track{display:none}
+        .block-list{flex-direction:column}
+        .block-list ha-button{--ha-button-label-overflow:visible}
+        .block-list ha-button::part(base){justify-content:flex-start;min-height:44px;height:auto;padding-block:8px;text-align:start}
+        .block-list ha-button::part(label){white-space:normal;overflow-wrap:anywhere}
+      }
       .block{position:absolute;top:4px;bottom:4px;min-width:8px;border:1px solid #fff;border-radius:6px;color:#fff;font:inherit;font-size:12px;overflow:hidden;text-align:start;padding:3px 5px;cursor:pointer;text-shadow:0 1px 2px #000}
       .block:focus-visible{outline:3px solid var(--primary-text-color);z-index:2}.block span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       small{color:var(--secondary-text-color)} .editor-body{padding:16px;min-width:min(70vw,700px)} .footer{padding:12px;justify-content:flex-end}ha-form{display:block;margin-bottom:16px}
-      a{color:var(--primary-color)}@media(max-width:600px){main{padding:12px}.editor-body{min-width:0}.row{grid-template-columns:150px 1fr}}
+      a{color:var(--primary-color)}@media(max-width:600px){main{padding:12px}.editor-body{min-width:0}}
     `;
     this.shadowRoot.append(style);
     const main = el("main");
@@ -577,22 +701,33 @@ export class ProfileSchedulerPanel extends HTMLElement {
       main.append(notice);
     }
     const status = el("div", undefined, "status");
-    const active = topic?.profiles.find((item) => item.id === topic.active_profile);
+    const savedTopic = this._status.document.topics.find((item) => item.id === topic?.id);
+    const active = savedTopic?.profiles.find((item) => item.id === savedTopic.active_profile);
+    const enabled = this._status.document.enabled;
     const due = this._status.next_change ? new Date(this._status.next_change).toLocaleString(this.hass.language, { timeZone: this.hass.config.time_zone }) : "—";
-    status.append(el("strong", this._t(this._document.enabled ? "enabled" : "disabled")),
-      el("span", `${this._t("active")}: ${active?.name || this._t("noProfile")}`), el("span", `${this._t("next")}: ${due}`),
-      this._button(this._t(this._document.enabled ? "disable" : "enable"), () => this._mutate({ type: "profile_scheduler/set_enabled", enabled: !this._document.enabled })));
+    status.append(el("strong", this._t(enabled ? "enabled" : "disabled")),
+      el("span", `${this._t("runtimeNext")}: ${due}`),
+      this._button(this._t(enabled ? "disable" : "enable"), () => this._mutate({ type: "profile_scheduler/set_enabled", enabled: !enabled })));
+    if (topic) status.append(el("span", `${savedTopic?.name ?? topic.name} · ${this._t("active")}: ${active?.name ?? this._t("noProfile")}`));
     main.append(status);
     if (this._status.last_error) main.append(el("p", this._status.last_error, "error"));
     const toolbar = el("div", undefined, "toolbar");
-    toolbar.append(this._button(this._t("save"), () => this._save()), this._button(this._t("reload"), async () => {
-      if (this._dirty && !await this._confirm(this._t("discard"))) return;
+    const savePlan = this._button(this._t("savePlan"), () => this._save());
+    savePlan.disabled ||= !this._dirty;
+    toolbar.append(savePlan, this._button(this._t("reload"), async () => {
+      if (this._dirty && !await this._confirm(this._t("discard"), this._t("discardChanges"))) return;
       await this._load();
     }, true), el("span", this._t(this._dirty ? "unsaved" : "saved")));
     main.append(toolbar);
+    if (this._dirty && enabled) main.append(el("p", this._t("saveEffect")));
     const topicTabs = el("div", undefined, "profiles");
     for (const item of this._document.topics) {
-      const tab = this._button(item.name, () => { this._topic = item.id; this._selected = item.profiles[0]?.id; this._render(); }, true);
+      const tab = this._button(item.name, () => {
+        if (this._topic === item.id) return;
+        this._topic = item.id;
+        this._selected = this._defaultProfile(item);
+        this._render();
+      }, true);
       tab.setAttribute("aria-pressed", String(item.id === this._topic));
       if (item.id === this._topic) tab.className = "selected";
       topicTabs.append(tab);
@@ -633,6 +768,9 @@ export class ProfileSchedulerPanel extends HTMLElement {
       }
     }
     const profile = topic?.profiles.find((item) => item.id === this._selected);
+    if (profile && this._section !== "entities") {
+      section.append(el("h3", `${this._t("editingProfile")}: ${profile.name}`));
+    }
     if (profile && this._section === "profiles") {
       const controls = el("div", undefined, "toolbar");
       controls.append(this._button(this._t("editProfile"), () => this._editor("profile", profile, undefined, profile), true));
@@ -643,11 +781,14 @@ export class ProfileSchedulerPanel extends HTMLElement {
         { name: "day", label: this._t("day"), selector: { select: { options: this._t("days").map((label, i) => ({ label, value: String(i) })) } } },
       ], { day: this._day }, (value) => { this._day = value.day; this._render(); }));
       if (!topic.entities.length) section.append(el("p", this._t("noRows")));
-      const key = profile.schedule_mode === "daily" ? "all" : this._day;
+      const daily = profile.schedule_mode === "daily";
+      const key = daily ? "all" : this._day;
       const schedule = profile.schedules[key] || [];
+      const previousKey = daily ? "all" : String((Number(key) + 6) % 7);
+      const previousSchedule = profile.schedules[previousKey] || [];
       const scroll = el("div", undefined, "scroll");
       const grid = el("div", undefined, "grid");
-      const axis = el("div", undefined, "row");
+      const axis = el("div", undefined, "row axis");
       const ticks = el("div", undefined, "ticks");
       for (let hour = 0; hour <= 24; hour += 3) ticks.append(el("span", `${String(hour).padStart(2, "0")}:00`));
       axis.append(el("div"), ticks); grid.append(axis);
@@ -656,7 +797,25 @@ export class ProfileSchedulerPanel extends HTMLElement {
         // A missing row is created only when a block is actually saved.
         const row = { ...entity, blocks: entry?.blocks || [] };
         const commitRow = () => { if (!entry && row.blocks.length) { (profile.schedules[key] ||= []).push({ id: entity.id, blocks: row.blocks }); } };
-        const editBlock = async (block, minute) => { await this._editor("block", profile, row, block, minute, commitRow); };
+        const editBlock = (block, minute) => this._editor("block", profile, row, block, minute, commitRow, key);
+        const previousEntry = previousSchedule.find((item) => item.id === entity.id);
+        const previousRow = daily ? row : { ...entity, blocks: previousEntry?.blocks || [] };
+        const editCarry = daily ? editBlock
+          : (block) => this._editor("block", profile, previousRow, block, undefined, undefined, previousKey);
+        const carryFrom = daily ? "" : this._t("carryFrom")[previousKey];
+        const pieces = [];
+        for (const block of previousRow.blocks) {
+          const end = minutes(block.end);
+          if (end > 0 && end < minutes(block.start)) {
+            pieces.push({ block, left: 0, right: end, origin: carryFrom,
+              open: () => editCarry(block) });
+          }
+        }
+        for (const block of row.blocks) {
+          const left = minutes(block.start), end = minutes(block.end);
+          pieces.push({ block, left, right: end < left ? 1440 : end, open: () => editBlock(block) });
+        }
+        pieces.sort((a, b) => a.left - b.left);
         const line = el("div", undefined, "row");
         const label = el("div", undefined, "row-label");
         label.append(el("strong", row.name), el("small", row.entity_ids.map((id) => this.hass.states[id]?.attributes.friendly_name || id).join(", ") || this._t("group")),
@@ -669,28 +828,30 @@ export class ProfileSchedulerPanel extends HTMLElement {
           const minute = Math.max(0, Math.min(1410, Math.floor((event.clientX - rect.left) / rect.width * 48) * 30));
           void editBlock(undefined, minute);
         });
-        for (const block of row.blocks) {
-          const begin = minutes(block.start), end = minutes(block.end);
-          const pieces = end < begin ? [[begin, 1440], [0, end]] : [[begin, end]];
-          for (const [left, right] of pieces) {
-            if (right <= left) continue;
-            const button = el("button", undefined, "block");
-            button.style.left = `${left / 14.4}%`; button.style.width = `${(right - left) / 14.4}%`;
-            button.style.backgroundColor = blockColor(block.color);
-            button.title = `${block.label}: ${block.start}–${block.end} · ${this._t(block.mode)}`;
-            button.setAttribute("aria-label", button.title);
-            button.append(el("span", block.label), el("span", `${block.start}–${block.end} ${block.mode === "once" ? "▶" : "↻"}`));
-            button.addEventListener("click", (event) => { event.stopPropagation(); void editBlock(block); });
-            track.append(button);
-          }
-        }
         const timeline = el("div");
         const blockList = el("div", undefined, "block-list");
-        for (const block of [...row.blocks].sort((a, b) => minutes(a.start) - minutes(b.start))) {
-          const button = this._button(`${block.start}–${block.end} · ${block.label} · ${this._t(block.mode)}`,
-            () => editBlock(block), true);
+        const addListButton = (block, range, label, open) => {
+          const button = this._button(`${range} · ${label} · ${this._t(block.mode)}`, open, true);
           button.prepend(this._colorSwatch(block.color));
           blockList.append(button);
+        };
+        for (const { block, left, right, origin, open } of pieces) {
+          const range = `${clock(left)}–${clock(right)}`;
+          const label = origin ? `${block.label} (${origin})` : block.label;
+          const button = el("button", undefined, "block");
+          button.type = "button";
+          button.style.left = `${left / 14.4}%`; button.style.width = `${(right - left) / 14.4}%`;
+          button.style.backgroundColor = blockColor(block.color);
+          button.title = `${label}: ${range} · ${this._t(block.mode)}`;
+          button.setAttribute("aria-label", button.title);
+          button.append(el("span", origin ? `${origin} · ${block.label}` : label),
+            el("span", `${range} ${block.mode === "once" ? "▶" : "↻"}`));
+          button.addEventListener("click", () => { void open(); });
+          track.append(button);
+          if (!daily) addListButton(block, range, label, open);
+        }
+        if (daily) for (const block of [...row.blocks].sort((a, b) => minutes(a.start) - minutes(b.start))) {
+          addListButton(block, `${block.start}–${block.end}`, block.label, () => editBlock(block));
         }
         timeline.append(track, blockList);
         line.append(label, timeline); grid.append(line);

@@ -329,13 +329,13 @@ async def test_native_entry_setup_unload_reload(
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_websocket_mutations_require_admin(
+async def test_websocket_commands_require_admin(
     hass: HomeAssistant,
     runtime: SchedulerRuntime,
     hass_ws_client: Callable[..., Awaitable[Any]],
     hass_read_only_access_token: str,
 ) -> None:
-    """A normal authenticated connection cannot enable or edit execution."""
+    """A normal authenticated connection cannot access the scheduler API."""
     from custom_components.profile_scheduler.websocket import async_register_websocket
 
     hass.data["profile_scheduler"] = {"runtime": runtime}
@@ -347,13 +347,18 @@ async def test_websocket_mutations_require_admin(
             {"type": "profile_scheduler/set_enabled", "enabled": True},
             {"type": "profile_scheduler/set_profile", "topic_id": "topic", "profile_id": "home"},
             {"type": "profile_scheduler/save", "revision": 0, "document": {}},
+            {"type": "profile_scheduler/validate", "document": {"enabled": False, "topics": []}},
         ],
         start=1,
     ):
         await client.send_json({"id": message_id, **message})
         response = await client.receive_json()
-        assert response["success"] is False
-        assert response["error"]["code"] == "unauthorized"
+        assert response == {
+            "id": message_id,
+            "type": "result",
+            "success": False,
+            "error": {"code": "unauthorized", "message": "Unauthorized"},
+        }
     assert runtime.document["enabled"] is False
     assert runtime.revision == 0
 
