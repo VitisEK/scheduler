@@ -17,6 +17,7 @@ Role jsou projektové TOML soubory v `.codex/agents/`:
 | `ha_architect` | Architektura, kompatibilita, časové a provozní chování | Bez úprav souborů |
 | `scheduler_engine` | Výpočet termínů a opakování | Přidělené soubory jádra |
 | `ha_integration` | Config flow, lifecycle, entity, storage, akce HA | Přidělené soubory integrace |
+| `ha_ux_ui` | Návrh a kontrola ovládání panelu na mobilu i desktopu, přístupnost a texty | Přidělený frontend a jeho testy |
 | `ha_tests` | Deterministické testy a regrese | Přidělené testy a fixtures |
 | `ha_reviewer` | Nezávislá kontrola správnosti a rizik | Bez úprav souborů |
 

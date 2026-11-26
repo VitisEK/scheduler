@@ -11,7 +11,8 @@
 ## Working together
 
 - The main agent owns the task, interfaces, integration of changes, and final verification.
-- For substantial features, delegate bounded, independent work to the roles in `.codex/agents/`: `ha_architect`, `scheduler_engine`, `ha_integration`, `ha_tests`, `ha_reviewer`. Use one agent for small changes.
+- For substantial features, delegate bounded, independent work to the roles in `.codex/agents/`: `ha_architect`, `scheduler_engine`, `ha_integration`, `ha_ux_ui`, `ha_tests`, `ha_reviewer`. Use one agent for small changes.
+- Assign `ha_ux_ui` to design, implement, or review substantial changes to panel navigation, visual layout, or user workflows.
 - Before delegation, provide the goal, acceptance criteria, relevant decisions, exact file ownership, and expected output. Agree interfaces before parallel implementation.
 - Run at most three subagents concurrently, subject to the current session limit. Do not recursively delegate. Avoid concurrent edits to the same files; the main agent owns shared configuration, dependencies, and migrations unless explicitly assigned otherwise.
 - Architectural exploration and review are non-editing tasks by instruction. They do not have a separate sandbox. All agents follow current permissions.
