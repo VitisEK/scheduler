@@ -52,6 +52,11 @@ const TEXT = {
   },
 };
 const COLORS = ["#1976d2", "#287d3c", "#a94f00", "#8050ad", "#bc3039", "#007b83"];
+const SECTIONS = [
+  ["entities", "sectionEntities"],
+  ["profiles", "sectionProfiles"],
+  ["plan", "sectionPlan"],
+];
 const blockColor = (color) => /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : COLORS[0];
 const clone = (value) => JSON.parse(JSON.stringify(value));
 // getRandomValues is also available on local HTTP installations of HA, where
@@ -460,6 +465,60 @@ export class ProfileSchedulerPanel extends HTMLElement {
     return swatch;
   }
 
+  _sectionTabs() {
+    this._section ??= "entities";
+    const native = customElements.get("ha-tab-group") && customElements.get("ha-tab-group-tab");
+    const list = el(native ? "ha-tab-group" : "div", undefined, native ? "header-tabs" : "header-tabs fallback-tabs");
+    list.setAttribute("aria-label", this._t("title"));
+    if (!native) list.setAttribute("role", "tablist");
+
+    const select = (section) => {
+      if (section === this._section || !SECTIONS.some(([id]) => id === section)) return;
+      this._section = section;
+      this._render();
+      this.shadowRoot.getElementById(`section-tab-${section}`)?.focus({ preventScroll: true });
+    };
+    for (const [section, label] of SECTIONS) {
+      const tab = el(native ? "ha-tab-group-tab" : "button", this._t(label));
+      const active = section === this._section;
+      tab.id = `section-tab-${section}`;
+      tab.setAttribute("aria-controls", "scheduler-section");
+      if (native) {
+        tab.slot = "nav";
+        tab.setAttribute("panel", section);
+        tab.toggleAttribute("active", active);
+      } else {
+        tab.type = "button";
+        tab.tabIndex = active ? 0 : -1;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-selected", String(active));
+        tab.addEventListener("click", () => select(section));
+      }
+      list.append(tab);
+    }
+    if (native) {
+      list.addEventListener("wa-tab-show", (event) => {
+        if (list.isConnected) select(event.detail?.name);
+      });
+    } else {
+      list.addEventListener("keydown", (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const index = SECTIONS.findIndex(([id]) => id === this._section);
+        const direction = getComputedStyle(list).direction === "rtl" ? -1 : 1;
+        const next = {
+          ArrowLeft: (index - direction + SECTIONS.length) % SECTIONS.length,
+          ArrowRight: (index + direction + SECTIONS.length) % SECTIONS.length,
+          Home: 0,
+          End: SECTIONS.length - 1,
+        }[event.key];
+        if (!Number.isInteger(next)) return;
+        event.preventDefault();
+        select(SECTIONS[next][0]);
+      });
+    }
+    return list;
+  }
+
   _render() {
     // Never detach a live native dialog: disconnecting it can reset its editor.
     if (this._dialog) return;
@@ -467,10 +526,19 @@ export class ProfileSchedulerPanel extends HTMLElement {
     const style = el("style");
     style.textContent = `
       :host{display:block;height:100%;overflow:auto;background:var(--primary-background-color);color:var(--primary-text-color);font-family:var(--ha-font-family-body,Roboto,sans-serif)}
-      *{box-sizing:border-box} main{padding:24px;max-width:1600px;margin:auto} h1{font-size:24px} h2{font-size:20px}
+      *{box-sizing:border-box} main{padding:24px;max-width:1600px;margin:auto} h2{font-size:20px}
+      .app-header{position:sticky;top:0;z-index:5;color:var(--app-header-text-color,#fff);background:var(--app-header-background-color,var(--primary-color,#1976d2));border-bottom:var(--app-header-border-bottom,1px solid var(--divider-color));padding:var(--safe-area-inset-top,0px) var(--safe-area-inset-right,0px) 0 var(--safe-area-inset-left,0px)}
+      .header-title{display:flex;align-items:center;gap:12px;min-height:var(--header-height,56px);padding:0 16px}
+      .header-title h1{font-size:var(--ha-font-size-xl,20px);font-weight:400;margin:0}
+      .header-tabs{display:block;--ha-tab-active-text-color:currentColor;--ha-tab-indicator-color:currentColor;--ha-tab-track-color:transparent}
+      .header-tabs ha-tab-group-tab::part(base){padding:0.85em 1.5em}
+      .fallback-tabs{display:flex;overflow-x:auto}
+      .fallback-tabs button{flex:0 0 auto;min-height:44px;padding:0.85em 1.5em;border:0;border-bottom:2px solid transparent;background:none;color:inherit;font:inherit;white-space:nowrap;cursor:pointer;opacity:.8}
+      .fallback-tabs button[aria-selected="true"]{border-bottom-color:currentColor;opacity:1}
+      .fallback-tabs button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
       .toolbar,.status,.footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.toolbar{margin:16px 0}.status{padding:16px;border-radius:var(--ha-card-border-radius,12px);background:var(--card-background-color)}
       .error{color:var(--error-color);white-space:pre-wrap}.notice{padding:16px;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px}
-      .profiles{display:flex;gap:8px;flex-wrap:wrap}.sections{display:flex;gap:8px;overflow-x:auto;padding:8px 4px;white-space:nowrap}.selected{outline:2px solid var(--primary-color);border-radius:var(--ha-card-border-radius,12px)}
+      .profiles{display:flex;gap:8px;flex-wrap:wrap}.selected{outline:2px solid var(--primary-color);border-radius:var(--ha-card-border-radius,12px)}
       .scroll{overflow-x:auto;padding:4px}.grid{min-width:850px}.row{display:grid;grid-template-columns:200px 1fr;gap:12px;margin-bottom:12px}.row-label{display:flex;flex-direction:column;align-items:flex-start;gap:4px;overflow-wrap:anywhere}
       .track{position:relative;height:64px;background:repeating-linear-gradient(to right,var(--divider-color) 0,var(--divider-color) 1px,transparent 1px,transparent calc(100% / 48));border:1px solid var(--divider-color);border-radius:8px}
       .ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--secondary-text-color)}.ticks span:last-child{transform:translateX(-2px)}
@@ -487,12 +555,16 @@ export class ProfileSchedulerPanel extends HTMLElement {
     `;
     this.shadowRoot.append(style);
     const main = el("main");
-    const header = el("div", undefined, "toolbar");
+    const topic = this._loaded ? this._document.topics.find((item) => item.id === this._topic) : undefined;
+    const header = el("header", undefined, "app-header");
+    const title = el("div", undefined, "header-title");
     const menu = el("ha-menu-button");
     menu.hass = this.hass;
     menu.narrow = !!this._narrow;
-    header.append(menu, el("h1", this._t("title")));
-    main.append(header);
+    title.append(menu, el("h1", this._t("title")));
+    header.append(title);
+    if (topic) header.append(this._sectionTabs());
+    this.shadowRoot.append(header);
     if (this._error) { const error = el("p", this._error, "error"); error.setAttribute("role", "alert"); main.append(error); }
     if (!this._loaded) { main.append(this._button(this._t("reload"), () => this._load())); this.shadowRoot.append(main); return; }
     if (!this._editors) {
@@ -505,7 +577,6 @@ export class ProfileSchedulerPanel extends HTMLElement {
       main.append(notice);
     }
     const status = el("div", undefined, "status");
-    const topic = this._document.topics.find((item) => item.id === this._topic);
     const active = topic?.profiles.find((item) => item.id === topic.active_profile);
     const due = this._status.next_change ? new Date(this._status.next_change).toLocaleString(this.hass.language, { timeZone: this.hass.config.time_zone }) : "—";
     status.append(el("strong", this._t(this._document.enabled ? "enabled" : "disabled")),
@@ -528,28 +599,23 @@ export class ProfileSchedulerPanel extends HTMLElement {
     }
     topicTabs.append(this._button(this._t("addTopic"), () => this._editor("topic"), true));
     main.append(el("h2", this._t("topics")), topicTabs);
+    const section = el("section");
     if (topic) {
-      this._section ??= "entities";
-      const sectionNav = el("nav", undefined, "sections");
-      sectionNav.setAttribute("aria-label", this._t("topics"));
-      for (const [section, label] of [["entities", "sectionEntities"], ["profiles", "sectionProfiles"], ["plan", "sectionPlan"]]) {
-        const button = this._button(this._t(label), () => { this._section = section; this._render(); }, true);
-        button.setAttribute("aria-pressed", String(this._section === section));
-        if (this._section === section) button.className = "selected";
-        sectionNav.append(button);
-      }
-      main.append(sectionNav);
+      section.id = "scheduler-section";
+      section.setAttribute("role", "tabpanel");
+      section.setAttribute("aria-labelledby", `section-tab-${this._section}`);
+      main.append(section);
       const topicControls = el("div", undefined, "toolbar");
       topicControls.append(this._button(this._t("editTopic"), () => this._editor("topic", undefined, undefined, topic), true));
       if (this._section === "entities") topicControls.append(this._button(this._t("addRow"), () => this._editor("row"), true));
-      main.append(topicControls);
+      section.append(topicControls);
       if (this._section === "entities") for (const entity of topic.entities) {
         const item = el("div", undefined, "toolbar");
         item.append(el("strong", entity.name), el("small", entity.entity_ids.map((id) => this.hass.states[id]?.attributes.friendly_name || id).join(", ") || this._t("group")),
           this._button(this._t("editRow"), () => this._editor("row", undefined, entity, entity), true));
-        main.append(item);
+        section.append(item);
       }
-      if (this._section === "profiles" && this._editors) main.append(this._form([{ name: "active", label: this._t("active"), selector: { select: { options: [
+      if (this._section === "profiles" && this._editors) section.append(this._form([{ name: "active", label: this._t("active"), selector: { select: { options: [
         { value: "__none__", label: this._t("noProfile") }, ...topic.profiles.map((item) => ({ value: item.id, label: item.name })),
       ] } } }], { active: topic.active_profile || "__none__" }, (value) => {
         void this._mutate({ type: "profile_scheduler/set_profile", topic_id: topic.id, profile_id: value.active === "__none__" ? null : value.active });
@@ -563,20 +629,20 @@ export class ProfileSchedulerPanel extends HTMLElement {
           tabs.append(tab);
         }
         if (this._section === "profiles") tabs.append(this._button(this._t("addProfile"), () => this._editor("profile"), true));
-        main.append(el("h2", this._t("profiles")), tabs);
+        section.append(el("h2", this._t("profiles")), tabs);
       }
     }
     const profile = topic?.profiles.find((item) => item.id === this._selected);
     if (profile && this._section === "profiles") {
       const controls = el("div", undefined, "toolbar");
       controls.append(this._button(this._t("editProfile"), () => this._editor("profile", profile, undefined, profile), true));
-      main.append(controls);
+      section.append(controls);
     }
     if (profile && this._section === "plan") {
-      if (profile.schedule_mode === "weekly" && this._editors) main.append(this._form([
+      if (profile.schedule_mode === "weekly" && this._editors) section.append(this._form([
         { name: "day", label: this._t("day"), selector: { select: { options: this._t("days").map((label, i) => ({ label, value: String(i) })) } } },
       ], { day: this._day }, (value) => { this._day = value.day; this._render(); }));
-      if (!topic.entities.length) main.append(el("p", this._t("noRows")));
+      if (!topic.entities.length) section.append(el("p", this._t("noRows")));
       const key = profile.schedule_mode === "daily" ? "all" : this._day;
       const schedule = profile.schedules[key] || [];
       const scroll = el("div", undefined, "scroll");
@@ -629,8 +695,8 @@ export class ProfileSchedulerPanel extends HTMLElement {
         timeline.append(track, blockList);
         line.append(label, timeline); grid.append(line);
       }
-      scroll.append(grid); main.append(scroll);
-    } else if (topic && !profile && this._section === "plan") main.append(el("p", this._t("empty")));
+      scroll.append(grid); section.append(scroll);
+    } else if (topic && !profile && this._section === "plan") section.append(el("p", this._t("empty")));
     this.shadowRoot.append(main);
   }
 }

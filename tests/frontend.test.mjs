@@ -6,13 +6,18 @@ import { JSDOM } from "jsdom";
 const source = (await readFile(new URL("../custom_components/profile_scheduler/frontend/panel.js", import.meta.url), "utf8"))
   .replace("export class ProfileSchedulerPanel", "class ProfileSchedulerPanel");
 
-async function setup({ editors = true, document = { enabled: false, topics: [] } } = {}) {
+async function setup({ editors = true, nativeTabs = false, document = { enabled: false, topics: [] } } = {}) {
   const dom = new JSDOM("<!doctype html><body></body>", { url: "http://ha.test/profile-scheduler", runScripts: "outside-only" });
   const { window } = dom;
   const confirmations = [];
   if (editors) {
     for (const tag of ["ha-form", "ha-selector", "ha-dialog", "ha-button"]) window.customElements.define(tag, class extends window.HTMLElement {});
     window.loadCardHelpers = async () => ({ showConfirmationDialog: async (_host, params) => { confirmations.push(params); return true; } });
+  }
+  if (nativeTabs) {
+    for (const tag of ["ha-tab-group", "ha-tab-group-tab"]) {
+      window.customElements.define(tag, class extends window.HTMLElement {});
+    }
   }
   window.eval(source);
   let stored = structuredClone(document);
@@ -40,7 +45,7 @@ function change(window, form, value) {
   form.dispatchEvent(new window.CustomEvent("value-changed", { detail: { value }, bubbles: true, composed: true }));
 }
 async function click(window, root, text) {
-  const button = [...root.querySelectorAll("ha-button")].find((item) => item.textContent === text);
+  const button = [...root.querySelectorAll("ha-button, button[role=tab]")].find((item) => item.textContent === text);
   assert.ok(button, `Button ${text} exists`);
   button.click();
   await new Promise((resolve) => window.setTimeout(resolve, 0));
@@ -258,6 +263,11 @@ test("topic sections separate editing and preserve unsaved changes and profile s
   const { window, panel } = app;
   const hasButton = (name) => [...panel.shadowRoot.querySelectorAll("ha-button")].some((button) => button.textContent === name);
   try {
+    const header = panel.shadowRoot.querySelector("header");
+    const tabs = header.querySelector('[role="tablist"]');
+    assert.deepEqual([...tabs.children].map((tab) => tab.textContent), ["Entity", "Profily", "Plán"]);
+    assert.equal(tabs.children[0].getAttribute("aria-selected"), "true");
+    assert.equal(panel.shadowRoot.querySelector('[role="tabpanel"]').getAttribute("aria-labelledby"), tabs.children[0].id);
     assert.equal(hasButton("Přidat řádek"), true);
     assert.equal(hasButton("Přidat profil"), false);
     assert.equal(hasButton("Přidat úsek"), false);
@@ -266,7 +276,11 @@ test("topic sections separate editing and preserve unsaved changes and profile s
     assert.equal(hasButton("Přidat řádek"), false);
     assert.equal(hasButton("Přidat profil"), true);
     await click(window, panel.shadowRoot, "Pryč");
-    await click(window, panel.shadowRoot, "Plán");
+    const profilesTab = panel.shadowRoot.getElementById("section-tab-profiles");
+    profilesTab.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    const planTab = panel.shadowRoot.getElementById("section-tab-plan");
+    assert.equal(planTab.getAttribute("aria-selected"), "true");
+    assert.equal(panel.shadowRoot.activeElement, planTab);
     assert.equal(hasButton("Přidat profil"), false);
     assert.equal(hasButton("Přidat úsek"), true);
     assert.equal(panel._selected, "p2");
@@ -328,5 +342,21 @@ test("block editor offers entity-specific values and saves ordinary HA actions",
     await click(window, panel.shadowRoot, "Uložit");
     assert.equal(saved().actions.length, 4);
     assert.equal(saved().actions[0].data.temperature, 19);
+  } finally { panel.remove(); app.dom.window.close(); }
+});
+
+test("registered HA tabs switch the top bar through the native selection event", async () => {
+  const app = await setup({ nativeTabs: true, document: { enabled: false, topics: [
+    { id: "t", name: "Topení", active_profile: null, entities: [], profiles: [] },
+  ] } });
+  const { panel, window } = app;
+  try {
+    const root = panel.shadowRoot;
+    const group = root.querySelector("header ha-tab-group");
+    assert.equal(group.querySelector("[active]").getAttribute("panel"), "entities");
+    group.dispatchEvent(new window.CustomEvent("wa-tab-show", { detail: { name: "profiles" } }));
+    assert.equal(root.querySelector("header ha-tab-group [active]").getAttribute("panel"), "profiles");
+    assert.equal(root.querySelector('[role="tabpanel"]').getAttribute("aria-labelledby"), "section-tab-profiles");
+    assert.match(root.querySelector('[role="tabpanel"]').textContent, /Přidat profil/);
   } finally { panel.remove(); app.dom.window.close(); }
 });
