@@ -101,8 +101,8 @@ integrace vozu nebo nabíječky. Zachovává jejich rozsahy a validaci v HA.
   Čas 24:00 je možný jako konec. Noční úsek 22:00–06:00 pokračuje přes půlnoc.
 - Na konci úseku se automaticky neposílá opačná akce. Například pro vypnutí světla
   v 22:00 vytvořte další úsek se začátkem 22:00 a akcí `light.turn_off`.
-- Úseky jednoho řádku se nesmějí překrývat. Různé řádky jsou nezávislé; nevytvářejte
-  v nich protichůdné akce pro stejné zařízení.
+- Úseky jednoho řádku se nesmějí překrývat. Nevytvářejte v různých řádcích
+  protichůdné akce pro stejné zařízení.
 - Aktivní profil se vybírá pro každé téma nezávisle ručně nebo automatizací.
 - O půlnoci se vyhodnotí plán následujícího dne v rámci aktivního profilu.
 - Po restartu, opětovném zapnutí, uložení plánu, změně profilu nebo časového pásma
@@ -112,15 +112,40 @@ integrace vozu nebo nabíječky. Zachovává jejich rozsahy a validaci v HA.
 - Platí časové pásmo nastavené v HA. Při jarní změně času se neexistující hranice
   posune na první platnou minutu. Úsek celý uvnitř vynechané hodiny se neprovede.
   Při podzimním opakování hodiny se hranice provede pouze při prvním výskytu.
-- Akce v bloku běží jako standardní HA sekvence. Různé řádky mohou běžet souběžně.
-  Následující hranice nebo změna plánu zruší stále běžící sekvence před zahájením
-  nového vyhodnocení. Běžné sekvence mají limit 60 sekund a chyby se u nich automaticky neopakují.
+- Každé téma má vlastní sériovou frontu. Bloky přijaté při stejném přechodu se
+  provedou podle pořadí řádků v tématu: dokončí se standardní HA sekvence celého
+  bloku a až pak může začít další blok. Různá témata mohou běžet souběžně.
+- V **Upravit téma → Prodleva mezi bloky tématu (sekundy)** lze nastavit odstup
+  od dokončení jednoho bloku do začátku následujícího. První blok začíná ihned;
+  výchozí hodnota u nových i stávajících témat je **0 s**. Nastavení se ukládá
+  s tématem jako `block_delay`, povolený rozsah je 0–3600 s.
+- Další časová hranice zachová čekající i běžící bloky, které stále platí.
+  Nahrazený nebo skončený blok se vyřadí; nové požadavky se přidají za platné
+  čekající požadavky. Jednorázový blok přijatý včas může čekat déle než minutu,
+  pokud stále platí. Obnova ho nově nezařazuje. Změna profilu zruší práci svého
+  tématu, vypnutí zruší všechny fronty. Chyba bloku se zaznamená a fronta pokračuje.
+- Běžné HA sekvence mají limit 60 sekund a chyby se u nich automaticky neopakují.
   Již vykonané účinky ani samostatně spuštěný skript přes `script.turn_on` nelze vrátit.
+  Stejně jako v automatizaci `script.turn_on` nečeká na dokončení spuštěného skriptu;
+  pro takové čekání použijte jeho přímé volání `script.nazev`.
 - Vypnutí nebo odebrání integrace zruší čekající úlohy; zařízení zůstanou v posledním
   nastaveném stavu. Scheduler neposkytuje záruku exactly-once při pádu HA.
 
 Vybrané termohlavice lze zapojit do [společné fronty s potvrzením z MQTT](docs/decisions/zigbee-thermostats.md).
 Fronta je volitelná a vyžaduje ověřený zdroj reportů z hlavice.
+Potvrzované termohlavice také respektují sériové pořadí tématu; jeho blok čeká na
+ukončení potvrzování včetně případných stávajících pokusů. Odstup této transportní
+fronty se zachovává nezávisle na prodlevě tématu.
+
+### Pozdější ověření tématu Topení
+
+Pro první odsouhlasené živé ověření nastavte tématu **Topení** prodlevu **20 s**
+a ponechte podlahovku jako první řádek. Při přechodu profilu **Doma** v 06:30
+se podlahovka spustí ihned, po dokončení jejího bloku a 20 s začne první hlavice,
+potom další hlavice stejným způsobem. Pokud akce končí okamžitě, začátky vycházejí
+přibližně na 06:30:00, 06:30:20, 06:30:40, 06:31:00 a 06:31:20.
+Při delší sekvenci nebo potvrzování zařízení se následující blok posune odpovídajícím
+způsobem. Toto nastavení není aplikováno automaticky podle názvu tématu.
 
 ## Správa a data
 

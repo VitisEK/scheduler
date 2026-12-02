@@ -1,6 +1,7 @@
 /* Native HA controls surround the only custom UI: the daily timeline. */
 const TEXT = {
   cs: {
+    block_delay: "Prodleva mezi bloky tématu (sekundy)",
     applyChanges: "Použít změny", savePlan: "Uložit plán", convert: "Převést", discardChanges: "Zahodit změny",
     editingProfile: "Upravovaný profil", runtimeNext: "Další vyhodnocení Scheduleru",
     sourceDay: "Zdrojový den", chooseSourceDay: "Vyberte den, jehož plán se má používat každý den.",
@@ -36,6 +37,7 @@ const TEXT = {
     carryFrom: ["z pondělí", "z úterý", "ze středy", "ze čtvrtka", "z pátku", "ze soboty", "z neděle"],
   },
   en: {
+    block_delay: "Delay between topic blocks (seconds)",
     applyChanges: "Apply changes", savePlan: "Save schedule", convert: "Convert", discardChanges: "Discard changes",
     editingProfile: "Profile being edited", runtimeNext: "Next scheduler evaluation",
     sourceDay: "Source weekday", chooseSourceDay: "Select the weekday whose schedule will run every day.",
@@ -307,7 +309,7 @@ export class ProfileSchedulerPanel extends HTMLElement {
     const document = this._document;
     if (!await this._nativeEditors()) { this._error = this._t("bootstrap"); this._render(); return; }
     if (this._busy || this._loading || this._dialog || this._document !== document) return;
-    const draft = clone(existing || (kind === "topic" ? { id: newId(), name: "", entities: [], active_profile: null, profiles: [] }
+    const draft = clone(existing || (kind === "topic" ? { id: newId(), name: "", block_delay: 0, entities: [], active_profile: null, profiles: [] }
       : kind === "profile" ? { id: newId(), name: "", schedule_mode: "daily", schedules: { all: [] } }
       : kind === "row" ? { id: newId(), name: "", entity_ids: [] }
         : { id: newId(), label: "", start: clock(startMinute), end: clock(Math.min(1440, startMinute + 30)), mode: "state", color: COLORS[0], actions: [] }));
@@ -345,14 +347,21 @@ export class ProfileSchedulerPanel extends HTMLElement {
     let sourceDay;
     if (kind === "topic" || kind === "profile") {
       const schema = [{ name: "name", required: true, selector: { text: {} } }];
+      if (kind === "topic") schema.push({ name: "block_delay", selector: { number: {
+        min: 0, max: 3600, step: 1, mode: "box", unit_of_measurement: "s",
+      } } });
       if (kind === "profile") schema.push({ name: "schedule_mode", selector: { select: { options: [
         { value: "daily", label: this._t("daily") }, { value: "weekly", label: this._t("weekly") },
       ] } } });
       const sourceField = { name: "sourceDay", required: true, selector: { select: {
         options: this._t("days").map((label, index) => ({ label, value: String(index) })),
       } } };
-      form = this._form(schema, { name: draft.name, schedule_mode: draft.schedule_mode }, (value) => {
+      form = this._form(schema, { name: draft.name, block_delay: draft.block_delay ?? 0, schedule_mode: draft.schedule_mode }, (value) => {
         if ("name" in value) draft.name = value.name;
+        if (kind === "topic") {
+          draft.block_delay = value.block_delay ?? 0;
+          return;
+        }
         if (kind !== "profile" || !value.schedule_mode) return;
         draft.schedule_mode = value.schedule_mode;
         const needsSource = existing?.schedule_mode === "weekly" && draft.schedule_mode === "daily";

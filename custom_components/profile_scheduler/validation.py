@@ -189,7 +189,7 @@ async def async_validate_document(
     compiled = {}
     total_blocks = 0
     for topic in topics:
-        if not isinstance(topic, dict) or set(topic) != {
+        if not isinstance(topic, dict) or set(topic) - {"block_delay"} != {
             "id",
             "name",
             "entities",
@@ -199,6 +199,9 @@ async def async_validate_document(
             invalid("Invalid topic")
         _id(topic["id"], topic_ids, "Topic")
         topic_name = _text(topic["name"], "Topic name")
+        delay = topic.get("block_delay", 0)
+        if type(delay) not in (int, float) or not 0 <= delay <= 3600:
+            invalid("block_delay must be a finite number from 0 to 3600 seconds")
         entities = topic["entities"]
         if not isinstance(entities, list) or len(entities) > 3200:
             invalid("Expected at most 3200 topic entities")

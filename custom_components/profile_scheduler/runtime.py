@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import ACTION_TIMEOUT, DOMAIN, SIGNAL_UPDATED, STORAGE_VERSION, default_document
 from .engine import active_blocks, block_end, is_block_start, next_change, select_profile
+from .queueing import BlockRequest, TopicQueue
 from .validation import async_validate_document
 from .zigbee import TemperatureRequest, ThermostatQueue, split_thermostat_actions
 
@@ -123,6 +124,7 @@ class SchedulerRuntime:
         self._lock = asyncio.Lock()
         self._timer: Callable[[], None] | None = None
         self._tasks: dict[asyncio.Task[None], tuple[str, Context]] = {}
+        self._queues: dict[str, TopicQueue] = {}
         self._active_keys: set[str] = set()
         self._generation = 0
         self._started = False
@@ -195,8 +197,14 @@ class SchedulerRuntime:
             for task, (owner, _) in self._tasks.items()
             if task is not current and not task.done() and (topic_id is None or owner == topic_id)
         ]
+        for owner, queue in list(self._queues.items()):
+            if topic_id is None or owner == topic_id:
+                tasks.extend(queue.stop())
+                del self._queues[owner]
+        tasks = list(dict.fromkeys(tasks))
         for task in tasks:
-            task.cancel()
+            if not task.cancelling():
+                task.cancel()
         if tasks and wait:
             await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -355,14 +363,21 @@ class SchedulerRuntime:
                             actions,
                         )
                     )
-        self._zigbee.reconcile(desired, reset=recover and recover_topic is None)
-        if cancel_running:
-            await self._cancel_work()
+        self._zigbee.reconcile(desired, reset=recover and recover_topic is None, enqueue=False)
+        if cancel_running and recover:
+            await self._cancel_work(topic_id=recover_topic)
+        # A regular boundary replaces only the timer. Topic workers and their
+        # accepted one-shots survive as long as their active block is unchanged.
+        self._generation += 1
+        if self._timer is not None:
+            self._timer()
+            self._timer = None
         generation = self._generation
         due_local = dt_util.as_local(due) if due is not None else None
         timely = due is not None and timedelta(0) <= dt_util.as_utc(now) - dt_util.as_utc(
             due
         ) < timedelta(minutes=1)
+        accepted: dict[str, list[BlockRequest]] = {}
         for topic_id, row, block, occurrence, name, actions in active:
             if block["mode"] == "state":
                 should_run = (
@@ -376,14 +391,37 @@ class SchedulerRuntime:
                     and due_local is not None
                     and is_block_start(block, due_local)
                 )
-            if should_run and actions:
-                action_context = Context(parent_id=self.context.id)
-                task = self.hass.async_create_background_task(
-                    self._execute(actions, name, action_context),
-                    f"{DOMAIN}:action:{row['id']}:{block['id']}",
+            requests = {
+                entity: request
+                for entity, request in desired.items()
+                if request.occurrence == occurrence
+            }
+            if should_run and (actions or requests):
+                accepted.setdefault(topic_id, []).append(
+                    BlockRequest(
+                        topic_id,
+                        row["id"],
+                        occurrence,
+                        name,
+                        actions,
+                        requests,
+                        Context(parent_id=self.context.id),
+                    )
                 )
-                self._tasks[task] = (topic_id, action_context)
-                task.add_done_callback(lambda done: self._tasks.pop(done, None))
+        for topic, _ in selected_topics:
+            topic_id = topic["id"]
+            queue = self._queues.setdefault(
+                topic_id,
+                TopicQueue(self.hass, self._execute_block, self._is_current, self._block_failed),
+            )
+            order = {entity["id"]: index for index, entity in enumerate(topic["entities"])}
+            batch = accepted.get(topic_id, [])
+            batch.sort(key=lambda item: order[item.row_id])
+            queue.reconcile(
+                {occurrence for owner, _, _, occurrence, _, _ in active if owner == topic_id},
+                batch,
+                topic.get("block_delay", 0),
+            )
         self._active_keys = {occurrence for _, _, _, occurrence, _, _ in active}
         self.next_transition = next_change(self.document, now)
         if self.next_transition is not None:
@@ -396,22 +434,53 @@ class SchedulerRuntime:
             self._timer = async_track_point_in_utc_time(self.hass, boundary, scheduled)
         self._notify()
 
-    async def _execute(self, actions: list[dict[str, Any]], name: str, context: Context) -> None:
+    def _is_current(self, request: BlockRequest) -> bool:
+        if self._closed or not self._started or not self.document["enabled"]:
+            return False
+        topic = next((t for t in self.document["topics"] if t["id"] == request.topic_id), None)
+        if topic is None:
+            return False
+        now = dt_util.as_local(dt_util.utcnow())
+        profile = select_profile(topic, now)
+        return profile is not None and any(
+            f"{topic['id']}:{profile['id']}:{occurrence}" == request.occurrence
+            for _, _, occurrence in active_blocks(profile, now)
+        )
+
+    def _block_failed(self, request: BlockRequest, err: Exception) -> None:
+        self._action_error = f"{request.name}: Action failed ({type(err).__name__})"
+        _LOGGER.warning("Profile Scheduler block %s failed (%s)", request.name, type(err).__name__)
+        self._notify()
+
+    async def _execute_block(self, request: BlockRequest) -> None:
+        task = asyncio.current_task()
+        assert task is not None
+        self._tasks[task] = (request.topic_id, request.context)
+        try:
+            if self._is_current(request):
+                if await self._execute(request.actions, request.name, request.context):
+                    await self._zigbee.async_apply(request.thermostats)
+        finally:
+            self._tasks.pop(task, None)
+
+    async def _execute(self, actions: list[dict[str, Any]], name: str, context: Context) -> bool:
         if self._closed:
-            return
+            return False
+        if not actions:
+            return True
         script = Script(self.hass, deepcopy(actions), name, DOMAIN, log_exceptions=False)
         try:
             async with asyncio.timeout(ACTION_TIMEOUT):
                 await script.async_run(context=context)
+            return True
         except asyncio.CancelledError:
             raise
         except Exception as err:
             # Do not include payloads or template-expanded service data in logs.
-            self._action_error = (
-                f"Action failed ({type(err).__name__}); check the selected action and target"
-            )
+            self._action_error = f"{name}: Action failed ({type(err).__name__}); check the selected action and target"
             _LOGGER.warning("Profile Scheduler action failed (%s)", type(err).__name__)
             self._notify()
+            return False
         finally:
             try:
                 await script.async_unload()

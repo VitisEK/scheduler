@@ -80,9 +80,21 @@ samostatný ruční výběr profilu pro každé téma, HA časové pásmo a jeho
 posun neexistující hranice na
 první platnou minutu a pouze první výskyt opakované hodiny. Stavové akce se při obnově
 znovu nastavují, jednorázové se nedohánějí. Úplně vynechaný jarní interval se přeskočí.
-Po skončení bloku není implicitní opačná akce. Nové vyhodnocení ruší předchozí sekvence;
-běžné akce mají limit 60 sekund a chyby se u nich automaticky neopakují.
+Po skončení bloku není implicitní opačná akce. `queueing.py` drží samostatnou
+sériovou frontu pro každé téma: aktuální blok se dokončí před dalším, nová současná
+dávka má pořadí podle `topic.entities` (stejné jako viditelné řádky). Další hranice
+zachová platnou práci; neplatné výskyty zruší. Nové požadavky jdou za zachované FIFO
+požadavky. Přijaté jednorázové bloky mohou čekat, ale obnova je znovu nevytváří.
+Volitelné `topic.block_delay` je konečné číslo 0–3600 s, bez klíče platí 0 s.
+Jde o zpětně kompatibilní doplněk schématu Store v2, bez přepisování uložených plánů.
+Interval se měří monotónním časem od dokončení bloku; čekání nezabírá jeho timeout.
+Výpadek jednoho bloku nezastaví další řádky. Běžné akce mají limit 60 sekund a
+chyby se u nich automaticky neopakují. Čekání a akce respektují zrušení při změně
+profilu, vypnutí a unloadu; rozpoznávání vlastních řídicích akcí zachovává jejich kontext.
 Volitelnou frontu popisuje [rozhodnutí pro termohlavice](decisions/zigbee-thermostats.md).
+Termohlavice se do transportní fronty předají až při spuštění příslušného bloku
+tématu a blok vyčká na konec potvrzování. Smíšené bloky, u kterých by oddělení
+termohlavic změnilo pořadí ostatních akcí, používají celou nativní HA sekvenci.
 
 Nativní frontendové komponenty se nekopírují. `window.loadCardHelpers()` a button editor
 načtou `ha-form`/`ha-selector`; action selector načítá skutečný automatizační editor.

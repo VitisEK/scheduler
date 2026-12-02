@@ -120,6 +120,29 @@ test("topic entities, profiles, native editors and independent activation", asyn
   } finally { panel.remove(); app.dom.window.close(); }
 });
 
+test("topic block delay uses a native number selector and persists on save/reload", async () => {
+  const app = await setup({ document: { enabled: false, topics: [{
+    id: "heating", name: "Topení", active_profile: null, entities: [], profiles: [],
+  }] } });
+  const { window, panel } = app;
+  try {
+    await click(window, panel.shadowRoot, "Upravit téma");
+    let dialog = panel.shadowRoot.querySelector("ha-dialog");
+    let form = dialog.querySelector("ha-form");
+    assert.equal(form.data.block_delay, 0, "legacy topics default to no extra gap");
+    assert.equal(form.schema.find((field) => field.name === "block_delay").selector.number.unit_of_measurement, "s");
+    change(window, form, { ...form.data, block_delay: 20 });
+    await click(window, dialog, "Použít změny");
+    await click(window, panel.shadowRoot, "Uložit plán");
+    await panel._load();
+    assert.equal(app.read().topics[0].block_delay, 20);
+    await click(window, panel.shadowRoot, "Upravit téma");
+    dialog = panel.shadowRoot.querySelector("ha-dialog");
+    form = dialog.querySelector("ha-form");
+    assert.equal(form.data.block_delay, 20);
+  } finally { panel.remove(); app.dom.window.close(); }
+});
+
 test("weekly days and profiles stay isolated; deleting an entity cleans all schedules", async () => {
   const block = { id: "b", label: "Heat", start: "06:00", end: "07:00", mode: "state", color: "#1976d2", actions: [{ action: "climate.turn_on" }] };
   const document = { enabled: true, topics: [{ id: "t", name: "Topic", active_profile: "p", entities: [{ id: "e", name: "Room", entity_ids: ["climate.office"] }], profiles: [
