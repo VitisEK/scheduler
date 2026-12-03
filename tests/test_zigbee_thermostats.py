@@ -48,7 +48,7 @@ class Clock:
     async def drain() -> None:
         # Let service calls, MQTT callbacks and woken timers settle while leaving
         # the background tasks waiting for subsequent reports or deadlines.
-        for _ in range(12):
+        for _ in range(60):
             await asyncio.sleep(0)
 
 
@@ -209,7 +209,7 @@ async def test_four_heads_share_write_interval_while_floor_runs_immediately(
 ) -> None:
     clock = thermostats.clock
     interval = interval_options.get("zigbee_write_interval", 25)
-    document = schedule_for(schedule_document, *HEADS, FLOOR)
+    document = schedule_for(schedule_document, FLOOR, *HEADS)
     rows = document["topics"][0]["profiles"][0]["schedules"]["all"]
     for row in rows:
         block = row["blocks"][0]
@@ -295,7 +295,7 @@ async def test_permanent_failure_does_not_drop_other_thermostats(
 ) -> None:
     silent, healthy = HEADS[:2]
     clock = thermostats.clock
-    document = schedule_for(schedule_document, silent, healthy, FLOOR)
+    document = schedule_for(schedule_document, FLOOR, silent, healthy)
     async with thermostats.running(silent, healthy) as runtime:
         await runtime.async_save(document, runtime.revision)
         await clock.drain()
@@ -305,7 +305,13 @@ async def test_permanent_failure_does_not_drop_other_thermostats(
         await thermostats.report(silent, 19)
         assert thermostats.temperatures(healthy) == []
         await clock.advance(2)
-        assert thermostats.temperatures(silent) == [21]
+        # A block (including its retries) now finishes before the next row.
+        assert thermostats.temperatures(silent) == [21, 21]
+        assert thermostats.temperatures(healthy) == []
+        await clock.advance(26)
+        assert thermostats.temperatures(silent) == [21, 21, 21]
+        assert thermostats.temperatures(healthy) == []
+        await clock.advance(26)
         assert thermostats.temperatures(healthy) == [21]
         await clock.advance(1)
         await thermostats.report(healthy, 21)
@@ -447,7 +453,7 @@ async def test_restart_across_midnight_recovers_only_current_target(
 
 
 @pytest.mark.freeze_time("2026-11-16T23:59:40+00:00", real_asyncio=True)
-async def test_midnight_floor_boundary_preserves_head_confirmations(
+async def test_midnight_boundary_preserves_heads_ahead_of_new_floor_block(
     thermostats: ThermostatHarness, schedule_document: dict[str, Any]
 ) -> None:
     first, second = HEADS[:2]
@@ -463,7 +469,7 @@ async def test_midnight_floor_boundary_preserves_head_confirmations(
         assert thermostats.temperatures(first) == [21]
         assert thermostats.temperatures(second) == []
         await clock.advance(20.001)
-        assert thermostats.floor_calls == [clock.now]
+        assert thermostats.floor_calls == []
         await clock.advance(1)
         await thermostats.report(first, 21)
         await clock.advance(4)
@@ -471,6 +477,7 @@ async def test_midnight_floor_boundary_preserves_head_confirmations(
         assert thermostats.temperatures(second) == [21]
         await clock.advance(1)
         await thermostats.report(second, 21)
+        assert thermostats.floor_calls == [clock.now]
         await clock.advance(50)
         assert thermostats.temperatures(first) == [21]
         assert thermostats.temperatures(second) == [21]
@@ -535,6 +542,51 @@ def test_indirect_climate_target_preserves_native_sequence() -> None:
     )
     assert ordinary == actions
     assert requests == {}
+
+
+def test_mixed_block_preserves_native_action_order() -> None:
+    actions = [
+        {
+            "action": "climate.set_temperature",
+            "target": {"entity_id": HEADS[0]},
+            "data": {"temperature": 21},
+        },
+        {"action": "switch.turn_on", "target": {"entity_id": FLOOR}},
+    ]
+    ordinary, requests = split_thermostat_actions(
+        actions, actions, {HEADS[0]: "test"}, "occurrence", "room", datetime.now(UTC)
+    )
+    assert ordinary == actions
+    assert requests == {}
+
+
+async def test_confirmed_thermostat_writes_also_obey_the_topic_queue(
+    thermostats: ThermostatHarness, schedule_document: dict[str, Any]
+) -> None:
+    first, second = HEADS[:2]
+    clock = thermostats.clock
+    document = schedule_for(schedule_document, FLOOR, first, second)
+    document["topics"][0]["block_delay"] = 20
+    async with thermostats.running(first, second) as runtime:
+        await runtime.async_save(document, runtime.revision)
+        await clock.drain()
+        assert thermostats.floor_calls == [clock.now]
+        assert thermostats.calls == []
+        await clock.advance(20.001)
+        assert thermostats.temperatures(first) == [21]
+        assert thermostats.temperatures(second) == []
+        await clock.advance(1)
+        await thermostats.report(first, 21)
+        confirmed_at = clock.now
+        await clock.advance(19.9)
+        assert thermostats.temperatures(second) == []
+        # Both the 20s topic gap and existing 25s Zigbee pacing must hold.
+        await clock.advance(5.1)
+        assert thermostats.temperatures(second) == [21]
+        assert thermostats.calls[-1][0] - confirmed_at >= timedelta(seconds=20)
+        assert thermostats.calls[-1][0] - thermostats.calls[0][0] >= timedelta(seconds=25)
+        await clock.advance(1)
+        await thermostats.report(second, 21)
 
 
 async def test_cancelled_worker_still_unsubscribes(

@@ -49,6 +49,8 @@ class ThermostatQueue:
         self._timeout = options.get("zigbee_report_timeout", 25)
         self._unsubscribe: dict[str, Callable[[], None]] = {}
         self._desired: dict[str, TemperatureRequest] = {}
+        self._completed: dict[str, TemperatureRequest] = {}
+        self._completed_changed = asyncio.Event()
         self._pending: dict[str, int] = {}
         self._reports: dict[str, dict[str, tuple[float, Any]]] = {}
         self._mode_writes: dict[tuple[str, str], float] = {}
@@ -57,6 +59,7 @@ class ThermostatQueue:
         self._worker: asyncio.Task[None] | None = None
         self._attempt: asyncio.Task[None] | None = None
         self._entity: str | None = None
+        self._request: TemperatureRequest | None = None
         self.errors: dict[str, str] = {}
 
     async def async_subscribe(self) -> None:
@@ -111,30 +114,62 @@ class ThermostatQueue:
 
         return receive
 
-    def reconcile(self, desired: dict[str, TemperatureRequest], *, reset: bool = False) -> None:
+    def reconcile(
+        self, desired: dict[str, TemperatureRequest], *, reset: bool = False, enqueue: bool = True
+    ) -> None:
         """Abort superseded work and keep unrelated pending work in place."""
         if reset:
             self._desired.clear()
             self.errors.clear()
             self._pending.clear()
+            self._completed.clear()
             if self._attempt is not None:
                 self._attempt.cancel()
         for entity in self._desired.keys() - desired.keys():
             self._pending.pop(entity, None)
             self.errors.pop(entity, None)
+            self._completed.pop(entity, None)
             if self._entity == entity and self._attempt is not None:
                 self._attempt.cancel()
         for entity, request in desired.items():
             if self._desired.get(entity) != request:
                 self.errors.pop(entity, None)
+                self._completed.pop(entity, None)
+                self._pending.pop(entity, None)
                 if self._entity == entity and self._attempt is not None:
                     self._attempt.cancel()
-                self._pending[entity] = 0
+                if enqueue:
+                    self._pending[entity] = 0
         self._desired = desired
+        self._completed_changed.set()
+        self._ensure_worker()
+
+    def _ensure_worker(self) -> None:
         if self._pending and self._worker is None:
             self._worker = self._hass.async_create_background_task(
                 self._run(), f"{DOMAIN}:zigbee", eager_start=False
             )
+
+    async def async_apply(self, requests: dict[str, TemperatureRequest]) -> None:
+        """Submit only the current block, and finish its confirmations before returning."""
+        for entity, request in requests.items():
+            if (
+                self._desired.get(entity) == request
+                and self._completed.get(entity) != request
+                and (self._entity != entity or self._request != request)
+            ):
+                self._pending.setdefault(entity, 0)
+        self._ensure_worker()
+        while True:
+            self._completed_changed.clear()
+            if not any(
+                self._desired.get(entity) == request
+                and self._completed.get(entity) != request
+                and dt_util.utcnow() < request.ends_at
+                for entity, request in requests.items()
+            ):
+                return
+            await self._completed_changed.wait()
 
     def cancel_scope(self, topic_id: str | None) -> None:
         """Invalidate replaced plans before waiting for ordinary tasks to stop."""
@@ -166,13 +201,18 @@ class ThermostatQueue:
                 retries = self._pending.pop(entity)
                 request = self._desired[entity]
                 if dt_util.utcnow() >= request.ends_at:
+                    self._completed[entity] = request
+                    self._completed_changed.set()
                     continue
                 self._entity = entity
+                self._request = request
                 self._attempt = self._hass.async_create_background_task(
                     self._write(entity, request), f"{DOMAIN}:zigbee-write", eager_start=False
                 )
                 try:
                     await self._attempt
+                    if self._desired.get(entity) == request:
+                        self._completed[entity] = request
                 except asyncio.CancelledError:
                     if worker.cancelling():
                         raise
@@ -186,9 +226,12 @@ class ThermostatQueue:
                             self._pending[entity] = retries + 1
                         else:
                             self._report_failure(entity, request, type(err).__name__)
+                            self._completed[entity] = request
                 finally:
                     self._attempt = None
                     self._entity = None
+                    self._request = None
+                    self._completed_changed.set()
         finally:
             self._worker = None
 
@@ -334,6 +377,10 @@ def split_thermostat_actions(
             ordinary.append(action)
         elif remaining:
             ordinary.append({**action, location: {**action[location], "entity_id": remaining}})
+    # Never move an ordinary action past an extracted thermostat action. Mixed
+    # blocks use the native HA sequence, which preserves their original order.
+    if ordinary and requests:
+        return compiled, {}
     return ordinary, requests
 
 

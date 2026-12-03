@@ -1,5 +1,31 @@
 # Ověření MVP
 
+## Lokální ověření sériových témat — 2. 12. 2026
+
+Ve WSL Ubuntu 24.04, Pythonu 3.14.7 a izolovaném testovacím HA 2026.10.4 prošlo:
+
+- **121 Python testů** (`python -m pytest -q --tb=short --timeout=45`).
+- **19 frontendových testů** (`npm test`), včetně uložení a opětovného načtení prodlevy tématu.
+- **Ruff check, Ruff format a mypy** (13 zdrojových souborů).
+
+Nové regrese zahrnují téma Topení / profil Doma s podlahovkou a čtyřmi hlavicemi:
+pořadí viditelných řádků, první blok ihned, 20 s od dokončení jednoho bloku do
+spuštění dalšího, čekání na celou nativní sekvenci i při výchozí prodlevě 0 s,
+souběh dvou témat, zachování platných čekajících i běžících bloků přes další
+hranici, vyřazení nahrazeného bloku a pokračování po chybě. Jednorázový blok
+přijatý na hranici zůstane ve frontě, pokud je stále platný; obnova jej nově nespouští.
+Ověřeno je i vypnutí, změna profilu, zachování druhého tématu, cooldown nečinné
+fronty, zpětná kompatibilita chybějícího nastavení a jeho uložení přes HA Store.
+
+Původní MQTT regrese byly přizpůsobeny novému pořadí bloků: podlahovka musí být
+první řádek, pokud má běžet první. Potvrzování a jeho stávající pokusy se dokončí
+uvnitř aktuálního bloku; hlavice již nepředbíhají čekající běžné akce tématu.
+Smíšené bloky zachovávají celé původní pořadí nativních akcí.
+
+Všechny služby a MQTT reporty v testech jsou syntetické. Změna nebyla nasazená
+do živého Home Assistantu a nebyl změněn jeho plán, nastavení prodlevy ani teploty.
+20 s bylo použito pouze v lokálních testech a v návodu pro pozdější odsouhlasené ověření.
+
 ## Místní kontroly
 
 - Čisté plánovací jádro: **18 testů prošlo** (půlnoc, noční úseky, profily, DST,

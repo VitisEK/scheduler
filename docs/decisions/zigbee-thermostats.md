@@ -2,8 +2,11 @@
 
 Explicitně vybrané entity sdílejí jednu frontu. Výchozí odstup mezi příkazy je
 25 sekund. Jedna hlavice má první pokus a nejvýše dvě opakování. Opakování jde
-na konec fronty, aby ostatní hlavice dostaly svůj první pokus. Běžné akce
-dál běží v čase plánu.
+na konec transportní fronty. Nad ní nyní každé téma používá sériovou frontu bloků:
+blok se termohlavicí se předá až ve svém pořadí řádků a čeká na potvrzení nebo
+vyčerpání pokusů. Další blok stejného tématu tedy nezačne během potvrzování či
+opakování předchozího. Termohlavice různých témat mohou čekat v transportní frontě
+společně; její omezení fyzických zápisů zůstává zachované.
 
 Požadavek žije po dobu platnosti příslušného stavového úseku. Přechod jiného
 řádku ho neruší. Změna úseku, profilu, vypnutí nebo uvolnění integrace zruší
@@ -50,7 +53,8 @@ nadbytečných zápisů režimu. Podmínky zdroje zpráv jsou uvedeny v návodu.
    `climate.set_preset_mode` v témže úseku. Nepoužívejte oblast, zařízení,
    šablonu, teplotní rozsah, jednorázový blok ani vnořený skript pro povely,
    které mají jít touto frontou. Smíšená akce s nepřímým cílem `climate`
-   zůstane celá běžnou akcí, aby se nezměnilo pořadí povelů.
+   zůstane celá běžnou akcí, aby se nezměnilo pořadí povelů. Stejně zůstane nativní
+   celá sekvence kombinující jinak oddělitelné termohlavice s běžnými akcemi.
 
 ### Formát potvrzení
 
@@ -70,7 +74,9 @@ Při již existujících přechodech v **00:00** a **06:30** sledujte čas odesl
 jednotlivých povelů, příchozí Zigbee rámce, vyhrazená MQTT témata a stav
 v panelu Scheduleru. Bez vynucování jiných teplot ověřte, že po 06:30 došly
 čerstvé zprávy s **23,5 °C** pro kuchyň, obývák a dětský pokoj a s **22 °C**
-pro ložnici. Ověřte, že podlahovka běží v plánovaný čas a běžný přechod
+pro ložnici. Pro ověření sériové fronty tématu nastavte zvlášť **20 s** v dialogu
+**Topení → Upravit téma** a dejte podlahovku jako první řádek. Její blok se pak
+spustí v plánovaný čas. Ověřte, že běžný přechod
 jiného řádku nezruší stále platný požadavek. Na půlnoci ověřte, že navazující
 úsek přebírá řízení a noční úsek přes půlnoc zachová platné požadavky.
 Pokud Zigbee2MQTT nahlásí `Busy` nebo `ApsNoAck`, porovnejte počet pokusů
