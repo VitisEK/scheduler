@@ -137,6 +137,12 @@ Potvrzované termohlavice také respektují sériové pořadí tématu; jeho blo
 ukončení potvrzování včetně případných stávajících pokusů. Odstup této transportní
 fronty se zachovává nezávisle na prodlevě tématu.
 
+V editoru stavového úseku jedné termohlavice lze nastavit **Prodlevu mezi
+povely hlavice** (0–30 s). Při kladné hodnotě se režim vložený do akce pro
+teplotu odešle samostatně. Každý povel vyčká předchozího a nastaveného odstupu.
+Nula zachovává původní zpracování. U hlavice s potvrzováním platí větší
+z prodlevy úseku a minimálního odstupu transportní fronty.
+
 ### Pozdější ověření tématu Topení
 
 Pro první odsouhlasené živé ověření nastavte tématu **Topení** prodlevu **20 s**

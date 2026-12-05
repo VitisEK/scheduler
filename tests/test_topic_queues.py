@@ -106,6 +106,62 @@ async def save(runtime, clock, *topics):
     await clock.drain()
 
 
+@pytest.mark.parametrize("delay,cancel", [(None, None), (5, None), (5, "disabled"), (5, "expired")])
+async def test_native_thermostat_command_delay(hass, lane, delay, cancel):
+    runtime, clock, calls = lane
+    topic = make_topic(delay=20, devices=["climate.head1", "switch.floor"])
+    block = topic["profiles"][0]["schedules"]["all"][0]["blocks"][0]
+    if delay is not None:
+        block["command_delay"] = delay
+    target = {"entity_id": "climate.head1"}
+    block["actions"].insert(
+        0,
+        {"action": "climate.set_preset_mode", "target": target, "data": {"preset_mode": "manual"}},
+    )
+    block["actions"][1]["data"]["hvac_mode"] = "heat"
+    commands = []
+
+    async def record(call):
+        commands.append((call.service, dict(call.data)))
+
+    for service in ("set_preset_mode", "set_hvac_mode", "set_temperature"):
+        hass.services.async_register("climate", service, record)
+    await save(runtime, clock, topic)
+    await clock.advance(60.001)
+    if not delay:
+        assert [command for command, _ in commands] == ["set_preset_mode", "set_temperature"]
+        assert commands[-1][1]["hvac_mode"] == "heat"
+        return
+    assert [command for command, _ in commands] == ["set_preset_mode"]
+    await clock.advance(4.9)
+    assert len(commands) == 1
+    if cancel == "disabled":
+        await runtime.async_set_enabled(False)
+        await clock.advance(30)
+    elif cancel == "expired":
+        # Wake the command wait after its block has expired, even if the
+        # scheduler boundary callback has not been able to reconcile yet.
+        assert runtime._timer is not None
+        runtime._timer()
+        runtime._timer = None
+        await clock.advance(3600)
+    if cancel:
+        assert len(commands) == 1
+        assert not calls
+        return
+    await clock.advance(0.101)
+    assert commands[-1][0] == "set_hvac_mode"
+    await clock.advance(4.9)
+    assert len(commands) == 2
+    await clock.advance(0.101)
+    assert commands[-1][0] == "set_temperature"
+    assert "hvac_mode" not in commands[-1][1]
+    await clock.advance(19.9)
+    assert not calls
+    await clock.advance(0.101)
+    assert [call[0] for call in calls] == ["switch.floor"]
+
+
 async def test_floor_then_four_heads_follow_displayed_row_order_and_20_second_gaps(lane):
     runtime, clock, calls = lane
     topic = make_topic(delay=20)

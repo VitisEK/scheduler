@@ -95,6 +95,12 @@ Volitelnou frontu popisuje [rozhodnutí pro termohlavice](decisions/zigbee-therm
 Termohlavice se do transportní fronty předají až při spuštění příslušného bloku
 tématu a blok vyčká na konec potvrzování. Smíšené bloky, u kterých by oddělení
 termohlavic změnilo pořadí ostatních akcí, používají celou nativní HA sekvenci.
+Volitelné `command_delay` na stavovém bloku jedné termohlavice určuje odstup
+mezi jeho povely v sekundách (0–30). Bez klíče nebo při nule běží původní sekvence.
+Při kladné hodnotě se režim vložený do akce pro teplotu odešle samostatně.
+Čekání je součástí zrušitelného bloku a prodlužuje jeho časový limit.
+Potvrzovaná větev zachová stávající transportní odstup, případně ho prodlouží
+podle nastavení bloku, a použije stále stejné potvrzení od zařízení.
 
 Nativní frontendové komponenty se nekopírují. `window.loadCardHelpers()` a button editor
 načtou `ha-form`/`ha-selector`; action selector načítá skutečný automatizační editor.

@@ -34,6 +34,7 @@ class TemperatureRequest:
     temperature: float
     ends_at: datetime
     modes: tuple[tuple[str, str], ...] = ()
+    command_delay: float = 0
 
 
 class ThermostatQueue:
@@ -247,8 +248,8 @@ class ThermostatQueue:
         _LOGGER.warning("%s", message)
         self._notify()
 
-    async def _pace(self) -> None:
-        delay = self._next_write - self._hass.loop.time()
+    async def _pace(self, minimum: float = 0) -> None:
+        delay = self._next_write + max(0, minimum - self._interval) - self._hass.loop.time()
         if delay > 0:
             await asyncio.sleep(delay)
 
@@ -284,9 +285,10 @@ class ThermostatQueue:
             self._next_write = self._hass.loop.time() + self._interval
             raise
         reports = self._reports.setdefault(entity, {})
+        minimum = 0.0
         for mode, value in request.modes:
             key, service, argument = MODE_COMMANDS[mode]
-            await self._pace()
+            await self._pace(minimum)
             if not self._is_current(entity, request):
                 return
             report = reports.get(key)
@@ -295,8 +297,9 @@ class ThermostatQueue:
             reports.pop(key, None)
             self._mode_writes[(entity, key)] = dt_util.utcnow().timestamp()
             await self._call(entity, service, {argument: value})
+            minimum = request.command_delay
 
-        await self._pace()
+        await self._pace(minimum)
         if not self._is_current(entity, request):
             return
         sent_at = dt_util.utcnow().timestamp()
@@ -324,6 +327,7 @@ def split_thermostat_actions(
     occurrence: str,
     room: str,
     ends_at: datetime,
+    command_delay: float = 0,
 ) -> tuple[list[dict[str, Any]], dict[str, TemperatureRequest]]:
     """Extract literal single-setpoint actions and their associated mode writes."""
     if not entities:
@@ -362,6 +366,7 @@ def split_thermostat_actions(
             values["temperature"],
             ends_at,
             tuple((key, value) for key, value in values.items() if key in MODE_COMMANDS),
+            command_delay,
         )
         for entity, values in settings.items()
         if entity in eligible and "temperature" in values
@@ -382,6 +387,41 @@ def split_thermostat_actions(
     if ordinary and requests:
         return compiled, {}
     return ordinary, requests
+
+
+def thermostat_commands(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Split the individual native commands for one literal thermostat."""
+    sequence = []
+    entity = None
+    fields: set[str] = set()
+    for action in actions:
+        parsed = _literal_action(action)
+        if parsed is None:
+            raise ValueError("Command delay requires literal, enabled thermostat actions")
+        _, targets, values = parsed
+        if (
+            len(targets) != 1
+            or not targets[0].startswith("climate.")
+            or (entity is not None and entity != targets[0])
+        ):
+            raise ValueError("Command delay requires a single thermostat target")
+        if fields.intersection(values):
+            raise ValueError("Command delay requires each thermostat setting to appear once")
+        entity = targets[0]
+        fields.update(values)
+        if "temperature" in values and "hvac_mode" in values:
+            service_key = "action" if "action" in action else "service"
+            data = {**action["data"]}
+            mode = data.pop("hvac_mode")
+            mode_data = {"hvac_mode": mode}
+            if "entity_id" in data:
+                mode_data["entity_id"] = data["entity_id"]
+            sequence.append({**action, service_key: "climate.set_hvac_mode", "data": mode_data})
+            action = {**action, "data": data}
+        sequence.append(action)
+    if "temperature" not in fields:
+        raise ValueError("Command delay requires an explicit target temperature")
+    return sequence
 
 
 def _literal_action(

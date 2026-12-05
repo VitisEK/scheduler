@@ -589,6 +589,41 @@ async def test_confirmed_thermostat_writes_also_obey_the_topic_queue(
         await thermostats.report(second, 21)
 
 
+async def test_command_delay_uses_only_the_confirmed_route(
+    thermostats: ThermostatHarness, schedule_document: dict[str, Any]
+) -> None:
+    head = HEADS[0]
+    clock = thermostats.clock
+    document = schedule_for(schedule_document, head)
+    block = document["topics"][0]["profiles"][0]["schedules"]["all"][0]["blocks"][0]
+    block["command_delay"] = 5
+    block["actions"].insert(
+        0,
+        {
+            "action": "climate.set_preset_mode",
+            "target": {"entity_id": head},
+            "data": {"preset_mode": "manual"},
+        },
+    )
+    block["actions"][1]["data"]["hvac_mode"] = "heat"
+    async with thermostats.running(head, zigbee_write_interval=2) as runtime:
+        await runtime.async_save(document, runtime.revision)
+        await clock.drain()
+        assert [call[2] for call in thermostats.mode_calls] == ["set_preset_mode"]
+        await clock.advance(4.9)
+        assert len(thermostats.mode_calls) == 1
+        assert not thermostats.calls
+        await clock.advance(0.101)
+        assert [call[2] for call in thermostats.mode_calls] == ["set_preset_mode", "set_hvac_mode"]
+        await clock.advance(5.001)
+        assert thermostats.temperatures(head) == [21]
+        await clock.advance(1)
+        await thermostats.report(head, 21)
+        await clock.advance(60)
+        assert thermostats.temperatures(head) == [21]
+        assert runtime.last_error is None
+
+
 async def test_cancelled_worker_still_unsubscribes(
     thermostats: ThermostatHarness, schedule_document: dict[str, Any]
 ) -> None:

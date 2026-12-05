@@ -2,6 +2,7 @@
 const TEXT = {
   cs: {
     block_delay: "Prodleva mezi bloky tématu (sekundy)",
+    command_delay: "Prodleva mezi povely hlavice (sekundy, 0 = vypnuto)",
     applyChanges: "Použít změny", savePlan: "Uložit plán", convert: "Převést", discardChanges: "Zahodit změny",
     editingProfile: "Upravovaný profil", runtimeNext: "Další vyhodnocení Scheduleru",
     sourceDay: "Zdrojový den", chooseSourceDay: "Vyberte den, jehož plán se má používat každý den.",
@@ -38,6 +39,7 @@ const TEXT = {
   },
   en: {
     block_delay: "Delay between topic blocks (seconds)",
+    command_delay: "Delay between thermostat commands (seconds, 0 = off)",
     applyChanges: "Apply changes", savePlan: "Save schedule", convert: "Convert", discardChanges: "Discard changes",
     editingProfile: "Profile being edited", runtimeNext: "Next scheduler evaluation",
     sourceDay: "Source weekday", chooseSourceDay: "Select the weekday whose schedule will run every day.",
@@ -385,9 +387,14 @@ export class ProfileSchedulerPanel extends HTMLElement {
         { name: "start", required: true, selector: { text: {} } },
         { name: "end", required: true, selector: { text: {} } },
         { name: "mode", selector: { select: { options: [{ value: "state", label: this._t("state") }, { value: "once", label: this._t("once") }] } } },
-      ], Object.fromEntries(["label", "start", "end", "mode"].map((key) => [key, draft[key]])), (value) => {
+        { name: "command_delay", selector: { number: { min: 0, max: 30, step: 1, mode: "box", unit_of_measurement: "s" } } },
+      ], { label: draft.label, start: draft.start, end: draft.end, mode: draft.mode, command_delay: draft.command_delay ?? 0 }, (value) => {
         for (const key of ["label", "start", "end", "mode"]) {
           if (key in value) draft[key] = value[key];
+        }
+        if ("command_delay" in value) {
+          if (value.command_delay) draft.command_delay = value.command_delay;
+          else delete draft.command_delay;
         }
       });
     }
@@ -448,7 +455,7 @@ export class ProfileSchedulerPanel extends HTMLElement {
           if (!draft.label.trim()) {
             const display = option?.label ?? [value, control.unit].filter((item) => item != null).join(" ");
             draft.label = display;
-            form.data = { label: draft.label, start: draft.start, end: draft.end, mode: draft.mode };
+            form.data = { label: draft.label, start: draft.start, end: draft.end, mode: draft.mode, command_delay: draft.command_delay ?? 0 };
           }
           sync();
         });
