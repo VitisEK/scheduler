@@ -342,16 +342,22 @@ class SchedulerRuntime:
                         (topic["id"], profile["id"], day, row["id"], block["id"])
                     ]
                     if self._zigbee.topics and block["mode"] == "state":
-                        actions, requests = split_thermostat_actions(
+                        command_delay = block.get("command_delay", 0)
+                        ordinary, requests = split_thermostat_actions(
                             block["actions"],
-                            actions,
+                            block["actions"] if command_delay else actions,
                             self._zigbee.topics,
                             f"{topic['id']}:{profile['id']}:{occurrence}",
                             name,
                             block_end(
                                 block, date.fromisoformat(occurrence.rsplit(":", 1)[1]), now.tzinfo
                             ),
+                            command_delay,
                         )
+                        # Paced blocks target one thermostat. Either the transport
+                        # owns every command, or the compiled native sequence does.
+                        if not command_delay or requests:
+                            actions = ordinary
                         desired.update(requests)
                     active.append(
                         (
@@ -406,6 +412,7 @@ class SchedulerRuntime:
                         actions,
                         requests,
                         Context(parent_id=self.context.id),
+                        block.get("command_delay", 0),
                     )
                 )
         for topic, _ in selected_topics:
@@ -457,9 +464,20 @@ class SchedulerRuntime:
         assert task is not None
         self._tasks[task] = (request.topic_id, request.context)
         try:
-            if self._is_current(request):
-                if await self._execute(request.actions, request.name, request.context):
-                    await self._zigbee.async_apply(request.thermostats)
+            if not self._is_current(request):
+                return
+            if request.command_delay and request.actions:
+                duration = ACTION_TIMEOUT + (len(request.actions) - 1) * request.command_delay
+                async with asyncio.timeout(duration):
+                    for index, action in enumerate(request.actions):
+                        if index:
+                            await asyncio.sleep(request.command_delay)
+                        if not self._is_current(request) or not await self._execute(
+                            [action], request.name, request.context
+                        ):
+                            return
+            elif await self._execute(request.actions, request.name, request.context):
+                await self._zigbee.async_apply(request.thermostats)
         finally:
             self._tasks.pop(task, None)
 

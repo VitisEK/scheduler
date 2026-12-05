@@ -22,6 +22,7 @@ class BlockRequest:
     actions: list[dict[str, Any]]
     thermostats: dict[str, TemperatureRequest]
     context: Context
+    command_delay: float = 0
 
 
 class TopicQueue:

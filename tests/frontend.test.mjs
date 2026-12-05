@@ -143,6 +143,31 @@ test("topic block delay uses a native number selector and persists on save/reloa
   } finally { panel.remove(); app.dom.window.close(); }
 });
 
+test("thermostat command delay is editable and persists with the block", async () => {
+  const app = await setup({ document: { enabled: true, topics: [{
+    id: "t", name: "Topic", active_profile: "p",
+    entities: [{ id: "e", name: "Room", entity_ids: ["climate.office"] }],
+    profiles: [{ id: "p", name: "Daily", schedule_mode: "daily", schedules: { all: [{
+      id: "e", blocks: [{ id: "b", label: "Heat", start: "06:00", end: "07:00", mode: "state",
+        color: "#1976d2", actions: [{ action: "climate.set_temperature",
+          target: { entity_id: "climate.office" }, data: { temperature: 21 } }] }],
+    }] } }],
+  }] } });
+  const { window, panel } = app;
+  try {
+    await click(window, panel.shadowRoot, "Plán");
+    panel.shadowRoot.querySelector(".block").click();
+    await tick(window);
+    const dialog = panel.shadowRoot.querySelector("ha-dialog");
+    const form = [...dialog.querySelectorAll("ha-form")].find((item) => item.schema.some((field) => field.name === "command_delay"));
+    assert.equal(form.data.command_delay, 0);
+    change(window, form, { ...form.data, command_delay: 5 });
+    await click(window, dialog, "Použít změny");
+    await click(window, panel.shadowRoot, "Uložit plán");
+    assert.equal(app.read().topics[0].profiles[0].schedules.all[0].blocks[0].command_delay, 5);
+  } finally { panel.remove(); app.dom.window.close(); }
+});
+
 test("weekly days and profiles stay isolated; deleting an entity cleans all schedules", async () => {
   const block = { id: "b", label: "Heat", start: "06:00", end: "07:00", mode: "state", color: "#1976d2", actions: [{ action: "climate.turn_on" }] };
   const document = { enabled: true, topics: [{ id: "t", name: "Topic", active_profile: "p", entities: [{ id: "e", name: "Room", entity_ids: ["climate.office"] }], profiles: [

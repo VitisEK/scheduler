@@ -11,6 +11,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.script import async_validate_actions_config
 
+from .zigbee import thermostat_commands
+
 # Only known state setters can be restored automatically. Arbitrary actions,
 # including scenes, scripts, toggles and waits, must use one-shot mode.
 RESTORABLE = {
@@ -112,7 +114,7 @@ async def _async_validate_block(
     block_ids: set[str],
     occupied: list[tuple[int, int, str, str]],
 ) -> list[dict[str, Any]]:
-    if not isinstance(block, dict) or set(block) != {
+    if not isinstance(block, dict) or set(block) - {"command_delay"} != {
         "id",
         "start",
         "end",
@@ -160,6 +162,16 @@ async def _async_validate_block(
         invalid(
             "State mode accepts only repeatable state-setting actions with targets; use once for scenes, scripts and other actions"
         )
+    delay = block.get("command_delay", 0)
+    if type(delay) not in (int, float) or not 0 <= delay <= 30:
+        invalid("command_delay must be a finite number from 0 to 30 seconds")
+    if delay:
+        if block["mode"] != "state":
+            invalid("Command delay is only available for state blocks")
+        try:
+            actions = thermostat_commands(actions)
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
     try:
         normalized = await cv.async_validate(hass, cv.SCRIPT_SCHEMA, deepcopy(actions))
         return await async_validate_actions_config(hass, normalized)
